@@ -98,6 +98,8 @@ fun ArtistScreen(
     qqMid: String? = null,
     onOpenQqAlbum: (String) -> Unit = {},
     onOpenQqArtist: (String) -> Unit = {},
+    // 本轮（0130）第 3 条：Pad 4:6 分栏（透传 DetailScaffold）。
+    pad: Boolean = false,
 ) {
     var artist by remember { mutableStateOf<Artist?>(null) }
     var allSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
@@ -208,6 +210,7 @@ fun ArtistScreen(
         coverName = a?.name ?: "",
         coverColors = coverColors,
         gradientBottom = tokiPageColor(),
+        pad = pad,
         // 封面下缘淡出色本轮第 10 条起由脚手架统一计算，不再传 top。
         bottomFadeTo = tokiPageColor(),
         bottomFadeHeight = 32.dp,

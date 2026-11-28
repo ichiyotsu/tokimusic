@@ -98,6 +98,8 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
     // 0.1.13 第 25 项：向外层报告收藏态（顶栏右侧显示星星图标按钮）——
     // (是否已收藏, 切换)；无详情时报告 null。
     onFavoriteAction: (Pair<Boolean, () -> Unit>?) -> Unit = {},
+    // 本轮（0130）第 3 条：Pad 4:6 分栏（透传 DetailScaffold）。
+    pad: Boolean = false,
 ) {
     var detail by remember { mutableStateOf<Pair<Playlist, List<Song>>?>(null) }
     var loadError by remember { mutableStateOf(false) }
@@ -199,6 +201,7 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
         coverName = pl.name,
         coverColors = coverColors,
         gradientBottom = coverColors.bottom,
+        pad = pad,
         // 封面下缘淡出色本轮第 10 条起由脚手架统一计算（整页渐变在
         // 封面底边处的真实色）——第六轮第 3 项传的 colorAt(1/3) 与
         // 三段渐变的实际底边色对不上，底边仍有台阶（截图反馈）。

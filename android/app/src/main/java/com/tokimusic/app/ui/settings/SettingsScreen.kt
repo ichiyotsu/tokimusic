@@ -46,7 +46,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -266,6 +268,8 @@ fun SettingsOverlay(
     // （coverColors 为 null = 无当前歌曲，底色回退实色）。
     hazeState: HazeState,
     coverColors: CoverColors?,
+    // 本轮（0130）第 5 条：Pad 时一级页双列（左账号 / 右设置）。
+    pad: Boolean = false,
 ) {
     var sub by remember { mutableStateOf<SettingsSub?>(null) }
     // 0.1.16 第 2 条：一级页各板块首次淡入上浮只播一次——播过的组
@@ -364,6 +368,34 @@ fun SettingsOverlay(
                     label = "settings-sub-page",
                     modifier = Modifier.fillMaxSize(),
                 ) { targetSub ->
+                if (pad && targetSub == null) {
+                    // 本轮（0130）第 5 条：Pad 一级页双列 4:6——左列
+                    // 账号区、右列设置入口，两列独立滚动；二级页仍走
+                    // 下方 else 的单列全宽（原路径逐字不变）。
+                    PadSettingsMainColumns(
+                        sheetBg = sheetBg,
+                        accountContent = {
+                            mainAccountSections(
+                                vm, theme, onTheme, profile, authState, qqProfile,
+                                neteaseEnabled, qqEnabled, youtubeEnabled, qqLoggedIn,
+                                customAvatarPath, customDisplayName, customUserId,
+                                { showLogin = it },
+                                { showQqLogin = it }, { sourceConfirm = it },
+                                shownGroups,
+                            ) { sub = it }
+                        },
+                        entryContent = {
+                            mainEntrySections(
+                                vm, theme, onTheme, profile, authState, qqProfile,
+                                neteaseEnabled, qqEnabled, youtubeEnabled, qqLoggedIn,
+                                customAvatarPath, customDisplayName, customUserId,
+                                { showLogin = it },
+                                { showQqLogin = it }, { sourceConfirm = it },
+                                shownGroups,
+                            ) { sub = it }
+                        },
+                    )
+                } else {
                 Box(Modifier.fillMaxSize()) {
                 // 大排查 B3：本页的滚动状态从 sheet 作用域的 map 里取（没有
                 // 就新建一个记进去），进出二级页不再丢位置。
@@ -436,6 +468,7 @@ fun SettingsOverlay(
                 }
                 }
                 }
+                }
                 // 0.1.16 第 2 条：登录弹窗移出 LazyColumn——之前是零高度的
                 // list item，spacedBy(12.dp) 下会在列表底多出空隙；
                 // AlertDialog 是独立窗口，放哪里渲染都一样。
@@ -467,6 +500,59 @@ fun SettingsOverlay(
     }
 }
 
+/**
+ * 「我的」一级页 Pad 双列（本轮 0130 第 5 条）：左列（4）账号区、
+ * 右列（6）设置入口组，两列各自独立滚动。与手机版单列同内容
+ * （mainAccountSections / mainEntrySections）、同组距口径（顶 12dp、
+ * 组间 12dp、底 24dp），每列自带与单列版同款的上下淡出（按各自
+ * 滚动状态出没）。标题栏与关闭钮仍走 SettingsOverlay 原有结构。
+ */
+@Composable
+private fun PadSettingsMainColumns(
+    sheetBg: Color,
+    accountContent: LazyListScope.() -> Unit,
+    entryContent: LazyListScope.() -> Unit,
+) {
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        PadSettingsColumn(Modifier.weight(4f), sheetBg, accountContent)
+        PadSettingsColumn(Modifier.weight(6f), sheetBg, entryContent)
+    }
+}
+
+@Composable
+private fun PadSettingsColumn(
+    modifier: Modifier,
+    sheetBg: Color,
+    content: LazyListScope.() -> Unit,
+) {
+    val listState = rememberLazyListState()
+    Box(modifier.fillMaxHeight()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
+        val showTopFade by remember { derivedStateOf { listState.canScrollBackward } }
+        if (showTopFade) {
+            Box(
+                Modifier.fillMaxWidth().height(24.dp).align(Alignment.TopCenter).background(
+                    Brush.verticalGradient(listOf(sheetBg, Color.Transparent)),
+                ),
+            )
+        }
+        val showBottomFade by remember { derivedStateOf { listState.canScrollForward } }
+        if (showBottomFade) {
+            Box(
+                Modifier.fillMaxWidth().height(24.dp).align(Alignment.BottomCenter).background(
+                    Brush.verticalGradient(listOf(Color.Transparent, sheetBg)),
+                ),
+            )
+        }
+    }
+}
+
 /** 第六轮第 19 项：源开关 / 退出登录的二次确认（弹窗，Q12-2）。 */
 private sealed interface SourceConfirm {
     data class Toggle(val source: MusicSource, val enable: Boolean) : SourceConfirm
@@ -475,6 +561,38 @@ private sealed interface SourceConfirm {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun androidx.compose.foundation.lazy.LazyListScope.mainSections(
+    vm: AppViewModel,
+    theme: ThemePreferences,
+    onTheme: (ThemePreferences) -> Unit,
+    profile: com.tokimusic.app.data.model.UserProfile?,
+    authState: AuthState,
+    qqProfile: com.tokimusic.app.data.api.QqProfile?,
+    neteaseEnabled: Boolean,
+    qqEnabled: Boolean,
+    youtubeEnabled: Boolean,
+    qqLoggedIn: Boolean,
+    customAvatarPath: String,
+    customDisplayName: String,
+    customUserId: String,
+    onShowLogin: (Boolean) -> Unit,
+    onShowQqLogin: (Boolean) -> Unit,
+    onRequestConfirm: (SourceConfirm) -> Unit,
+    // 0.1.16 第 2 条：一级页板块淡入上浮的已播记录（sheet 作用域）。
+    shownGroups: MutableSet<String>,
+    onOpenSub: (SettingsSub) -> Unit,
+) {
+    // 本轮（0130）第 5 条：拆成账号区 + 设置入口两半——手机版仍按
+    // 原顺序拼在同一列（行为不变），Pad 版一级页分置左右两列。
+    mainAccountSections(vm, theme, onTheme, profile, authState, qqProfile, neteaseEnabled, qqEnabled, youtubeEnabled, qqLoggedIn, customAvatarPath, customDisplayName, customUserId, onShowLogin, onShowQqLogin, onRequestConfirm, shownGroups, onOpenSub)
+    mainEntrySections(vm, theme, onTheme, profile, authState, qqProfile, neteaseEnabled, qqEnabled, youtubeEnabled, qqLoggedIn, customAvatarPath, customDisplayName, customUserId, onShowLogin, onShowQqLogin, onRequestConfirm, shownGroups, onOpenSub)
+}
+
+/**
+ * 「我的」一级页账号区（本轮 0130 第 5 条从 mainSections 拆出）：
+ * 头像卡 + 三源账号行 + 登录过期卡。Pad 版居左列（4），手机版与
+ * [mainEntrySections] 同列按原顺序渲染。
+ */
+private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
     vm: AppViewModel,
     theme: ThemePreferences,
     onTheme: (ThemePreferences) -> Unit,
@@ -748,6 +866,34 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainSections(
             )
         }
     }
+}
+
+/**
+ * 「我的」一级页设置入口组（本轮 0130 第 5 条从 mainSections 拆出）：
+ * 通用 / 存储 / 设计 / 音频 / 歌词 / 成就 / 账号七个二级页入口。
+ * Pad 版居右列（6），手机版紧随账号区同列渲染。
+ */
+private fun androidx.compose.foundation.lazy.LazyListScope.mainEntrySections(
+    vm: AppViewModel,
+    theme: ThemePreferences,
+    onTheme: (ThemePreferences) -> Unit,
+    profile: com.tokimusic.app.data.model.UserProfile?,
+    authState: AuthState,
+    qqProfile: com.tokimusic.app.data.api.QqProfile?,
+    neteaseEnabled: Boolean,
+    qqEnabled: Boolean,
+    youtubeEnabled: Boolean,
+    qqLoggedIn: Boolean,
+    customAvatarPath: String,
+    customDisplayName: String,
+    customUserId: String,
+    onShowLogin: (Boolean) -> Unit,
+    onShowQqLogin: (Boolean) -> Unit,
+    onRequestConfirm: (SourceConfirm) -> Unit,
+    // 0.1.16 第 2 条：一级页板块淡入上浮的已播记录（sheet 作用域）。
+    shownGroups: MutableSet<String>,
+    onOpenSub: (SettingsSub) -> Unit,
+) {
     // 0.1.15 第 21 项：五入口行同组分段圆角（通用首项、成就末项）。
     // 0.1.16 第 2 条：五入口行是一组（stagger 第 3 档），组内 4dp 细缝。
     item {

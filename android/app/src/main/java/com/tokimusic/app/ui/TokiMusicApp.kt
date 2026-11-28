@@ -46,8 +46,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -262,6 +261,10 @@ fun TokiMusicApp(
         // 1.5 秒触发，顶部半屏展开；状态在根层，面板画在根 Box 上）。
         var showMiniPro by remember { mutableStateOf(false) }
         val density = LocalDensity.current
+        // 本轮（0130）：Pad 布局总开关——窗口宽 ≥600dp（isPadLayout），
+        // 一处计算、向下传给各页与底部 chrome。口径取应用窗口宽
+        // （LocalConfiguration，分屏时即窗口宽）。
+        val pad = isPadLayout(LocalConfiguration.current.screenWidthDp.toFloat())
         // 第二轮第 8 项：歌单详情的悬浮标题只在标题行滑出可视区后出现
         // （淡入 + 上移动画）；进新歌单时先复位为隐藏。第三轮第 5 项起，
         // 该动画只作用在标题 chip 上，返回 chip 一直显示。歌手/专辑页
@@ -425,76 +428,11 @@ fun TokiMusicApp(
         }
 
         BoxWithConstraints(Modifier.fillMaxSize().background(tokiPageBackground())) {
-            val wide = usesNavigationRail(maxWidth.value)
+            // 本轮（0130）第 1 条：Pad（≥600dp）起导航改走底部悬浮行
+            // （播放器左 + 底栏右，见 BottomChrome 的 Pad 分支）——原
+            // ≥840dp 的 NavigationRail 与悬浮底栏并存即双导航，本轮起
+            // 移除；usesNavigationRail 函数保留（TokiUI 口径工具）。
             Row(Modifier.fillMaxSize()) {
-                AnimatedVisibility(
-                    visible = chromeVisible && wide,
-                    enter = slideInHorizontally(scheme.defaultSpatialSpec()) { -it } + fadeIn(scheme.defaultEffectsSpec()),
-                    exit = slideOutHorizontally(scheme.defaultSpatialSpec()) { -it } + fadeOut(scheme.defaultEffectsSpec()),
-                ) {
-                    NavigationRail(
-                        modifier = Modifier.fillMaxHeight(),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    ) {
-                        navEntries.forEach { entry ->
-                            val label = stringResource(entry.label)
-                            TokiLongPressLabel(label) {
-                                NavigationRailItem(
-                                    selected = dest == entry.dest,
-                                    onClick = {
-                                        dest = entry.dest
-                                        playlistId = null
-                                        artistId = null
-                                        artistFromPlayer = false
-                                        albumId = null
-                                        // 大排查 B1：切 tab 时 QQ 歌手 / 专辑页同清——
-                                        // 与底栏 onSelect（0.1.15 第 2 项）同款，之前
-                                        // rail 这里漏了这两行，宽屏下在 QQ 歌手/专辑
-                                        // 页点 tab 切不走，页还盖在上面。
-                                        qqArtistMid = null
-                                        qqAlbumMid = null
-                                        librarySection = null
-                                        statsOpen = false
-                                        levelOpen = false
-                                        neteaseReportOpen = false
-                                        showPlayer = false
-                                    },
-                                    icon = {
-                                        Icon(
-                                            entry.icon,
-                                            contentDescription = label,
-                                        )
-                                    },
-                                    label = { Text(label) },
-                                )
-                            }
-                        }
-                        // 0.1.21 第 1 项：恢复 rail 的独立搜索项（0.1.19
-                        // 形态，0.1.20 第 11 项曾随搜索进 navEntries 删
-                        // 除）。动作与 rail 条目同款：切到 Dest.Search
-                        // 并清二级页状态；selected 反映当前页。
-                        TokiLongPressLabel(stringResource(R.string.nav_search)) {
-                            NavigationRailItem(
-                                selected = dest == Dest.Search,
-                                onClick = {
-                                    dest = Dest.Search
-                                    playlistId = null
-                                    artistId = null
-                                    artistFromPlayer = false
-                                    albumId = null
-                                    qqArtistMid = null
-                                    qqAlbumMid = null
-                                    librarySection = null
-                                    statsOpen = false
-                                    neteaseReportOpen = false
-                                    showPlayer = false
-                                },
-                                icon = { Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.nav_search)) },
-                                label = { Text(stringResource(R.string.nav_search)) },
-                            )
-                        }
-                    }
-                }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     Scaffold(
                         containerColor = Color.Transparent,
@@ -746,6 +684,8 @@ fun TokiMusicApp(
                                                     onOpenArtist = { artistId = it; showPlayer = false; artistFromPlayer = true },
                                                     // 0.1.15 第 2 项：QQ 歌的歌手按 mid 进 QQ 歌手页。
                                                     onOpenQqArtist = { qqArtistMid = it; showPlayer = false; artistFromPlayer = true },
+                                                    // 本轮（0130）第 4/6 条：Pad 分栏 + 更多面板停靠。
+                                                    pad = pad,
                                                 )
                                             }
                                         }
@@ -775,6 +715,8 @@ fun TokiMusicApp(
                                             onOpenArtist = { artistId = it; artistFromPlayer = false },
                                             // 0.1.13 第 24 项：关注态上报给顶栏右侧按钮。
                                             onFollowAction = { artistFollowAction = it },
+                                            // 本轮（0130）第 3 条：Pad 4:6 分栏。
+                                            pad = pad,
                                         )
                                         // 0.1.15 第 2 项：QQ 歌手页（按 mid 路由）。
                                         (key as? String)?.startsWith("qqartist:") == true -> ArtistScreen(
@@ -787,6 +729,7 @@ fun TokiMusicApp(
                                             qqMid = (key as String).removePrefix("qqartist:"),
                                             onOpenQqAlbum = { qqAlbumMid = it },
                                             onOpenQqArtist = { qqArtistMid = it; artistFromPlayer = false },
+                                            pad = pad,
                                         )
                                         (key as? String)?.startsWith("playlist:") == true -> PlaylistDetailScreen(
                                             vm, (key as String).removePrefix("playlist:").toLong(), bottomPadding,
@@ -797,6 +740,8 @@ fun TokiMusicApp(
                                             onOpenQqArtist = { qqArtistMid = it },
                                             // 0.1.13 第 25 项：收藏态上报给顶栏右侧按钮。
                                             onFavoriteAction = { playlistFavAction = it },
+                                            // 本轮（0130）第 3 条：Pad 4:6 分栏。
+                                            pad = pad,
                                         )
                                         key == "stats" -> ListeningStatsScreen(
                                             vm, topPadding, bottomPadding,
@@ -821,6 +766,8 @@ fun TokiMusicApp(
                                             // 0.1.15 第 2 项：QQ 新歌的歌手按 mid 进 QQ 歌手页。
                                             onOpenQqArtist = { qqArtistMid = it },
                                             onSectionTitle = { homeSectionTitle = it },
+                                            // 本轮（0130）第 2 条：Pad 推荐块定宽。
+                                            pad = pad,
                                         )
                                         // 0.1.20 第 11 项：搜索独立页（一级页）。
                                         key == Dest.Search -> com.tokimusic.app.ui.search.SearchPage(
@@ -862,7 +809,7 @@ fun TokiMusicApp(
                                 modifier = Modifier.align(Alignment.BottomCenter),
                                 visible = chromeVisible,
                                 navVisible = bottomNavVisible,
-                                wide = wide,
+                                pad = pad,
                                 showMiniPlayer = !showPlayer && playerState.current != null,
                                 playerState = playerState,
                                 coverColors = playerCoverColors,
@@ -928,6 +875,8 @@ fun TokiMusicApp(
                 onClose = { showSettings = false },
                 hazeState = hazeState,
                 coverColors = if (playerSong != null) playerCoverColors else null,
+                // 本轮（0130）第 5 条：Pad 一级页双列。
+                pad = pad,
             )
         }
         // 第 6 项：长按歌曲的底部弹窗；“添加”只列我创建的歌单。
@@ -980,7 +929,7 @@ private fun BottomChrome(
     modifier: Modifier = Modifier,
     visible: Boolean,
     navVisible: Boolean,
-    wide: Boolean,
+    pad: Boolean,
     showMiniPlayer: Boolean,
     playerState: com.tokimusic.app.player.PlayerState,
     coverColors: com.tokimusic.app.ui.theme.CoverColors? = null,
@@ -1010,6 +959,37 @@ private fun BottomChrome(
         exit = slideOutVertically(scheme.defaultSpatialSpec()) { it } + fadeOut(scheme.defaultEffectsSpec()),
         modifier = modifier,
     ) {
+        if (pad) {
+            // 本轮（0130）第 1 条：Pad 底部一行——MiniPlayer 居左（4）、
+            // 悬浮底栏居右（6，胶囊在右槽内右对齐），两者同行悬浮、
+            // 底边距 16dp（与 MiniPlayer 自带横向 16dp 边距同口径）。
+            // 二级页（navVisible = false）时 MiniPlayer 独占整行——与
+            // 手机版二级页 MiniPlayer 满宽贴底的口径一致；无当前歌曲
+            // 时只剩右对齐的底栏。高度仍经 onHeight 回报，内容区底
+            // 边距跟随（与手机版同一机制）。
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { onHeight(with(density) { it.height.toDp() }) }
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (showMiniPlayer) {
+                        Box(Modifier.weight(if (navVisible) 4f else 1f)) {
+                            MiniPlayer(playerState, vm, onOpenPlayer, glass = miniPlayerGlass, coverColors = coverColors, onProTrigger = onMiniProTrigger)
+                        }
+                    }
+                    if (navVisible) {
+                        Box(Modifier.weight(if (showMiniPlayer) 6f else 1f)) {
+                            Box(Modifier.align(Alignment.CenterEnd)) {
+                                NavCapsuleRow(dest, glass, onSelect, onSearch = { onSelect(Dest.Search) })
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
         // 0.1.18 第 23 项：MiniPlayer 是最底元素时（子页无底栏、宽屏走
         // rail），它距底边要与距右边相等——右边距是 MiniPlayer 自带的
         // 16dp 横向 padding，所以这种放置下底 padding 用 16dp；主页有
@@ -1018,7 +998,7 @@ private fun BottomChrome(
         // 动画过渡，与底栏槽的伸缩同行，不跳。玻璃开/关都成立（这段
         // padding 与玻璃无关）。系统导航栏 inset 在 navigationBarsPadding
         // 里，两态一致，不归 app 控制。
-        val miniPlayerAtBottom = !navVisible || wide
+        val miniPlayerAtBottom = !navVisible
         val chromeBottomPad by animateDpAsState(
             targetValue = if (miniPlayerAtBottom) 16.dp else tokiSpace("sm"),
             animationSpec = scheme.defaultSpatialSpec(),
@@ -1048,7 +1028,6 @@ private fun BottomChrome(
             }
             NavBarSlot(
                 navVisible = navVisible,
-                wide = wide,
                 dest = dest,
                 glass = glass,
                 onSelect = onSelect,
@@ -1056,6 +1035,7 @@ private fun BottomChrome(
                 // （onSelect 自带二级页状态清理）。
                 onSearch = { onSelect(Dest.Search) },
             )
+        }
         }
     }
 }
@@ -1073,7 +1053,6 @@ private fun BottomChrome(
 @Composable
 private fun NavBarSlot(
     navVisible: Boolean,
-    wide: Boolean,
     dest: Dest,
     glass: Modifier,
     onSelect: (Dest) -> Unit,
@@ -1085,21 +1064,33 @@ private fun NavBarSlot(
         enter = slideInVertically(scheme.defaultSpatialSpec()) { it } + fadeIn(scheme.defaultEffectsSpec()) + expandVertically(scheme.defaultSpatialSpec()),
         exit = slideOutVertically(scheme.defaultSpatialSpec()) { it } + fadeOut(scheme.defaultEffectsSpec()) + shrinkVertically(scheme.defaultSpatialSpec()),
     ) {
-        if (!wide) {
-            // 第二轮第 23 项：2 tab 胶囊 + 胶囊旁的独立搜索圆钮（TokiUI
-            // 0.1.10 的独立按钮形态，8dp 间隔，与胶囊同配方）。
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FloatingNavBar(dest, onSelect, glass = glass)
-                TokiSideActionButton(
-                    Icons.Rounded.Search,
-                    stringResource(R.string.nav_search),
-                    onClick = onSearch,
-                    glass = glass,
-                )
-            }
-        }
+        NavCapsuleRow(dest, glass, onSelect, onSearch)
+    }
+}
+
+/**
+ * 悬浮底栏本体（本轮 0130 第 1 条抽出共用）：第二轮第 23 项的
+ * 2 tab 胶囊 + 胶囊旁独立搜索圆钮（TokiUI 0.1.10 的独立按钮形态，
+ * 8dp 间隔，与胶囊同配方）。手机版经 [NavBarSlot] 在底部居中显示；
+ * Pad 版放底部行右槽、右对齐，与 MiniPlayer 同行（BottomChrome）。
+ */
+@Composable
+private fun NavCapsuleRow(
+    dest: Dest,
+    glass: Modifier,
+    onSelect: (Dest) -> Unit,
+    onSearch: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FloatingNavBar(dest, onSelect, glass = glass)
+        TokiSideActionButton(
+            Icons.Rounded.Search,
+            stringResource(R.string.nav_search),
+            onClick = onSearch,
+            glass = glass,
+        )
     }
 }

@@ -36,20 +36,30 @@ const val COLLAPSING_COVER_FRACTION = 1f / 3f
  */
 fun LazyListScope.collapsingCoverItem(coverUrl: String, name: String, height: Dp, fadeTo: Color) {
     item {
-        Box(Modifier.fillMaxWidth().height(height)) {
-            AsyncImage(coverUrl, name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-            Box(
-                Modifier.matchParentSize().background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0f to Color.Transparent,
-                            0.55f to Color.Transparent,
-                            1f to fadeTo,
-                        ),
+        CollapsingCover(coverUrl, name, height, fadeTo)
+    }
+}
+
+/**
+ * 折叠封面本体（本轮 0130 从 [collapsingCoverItem] 抽出共用）：手机版
+ * 是 LazyColumn 第 0 项；Pad 版详情页左列固定区用同一块——同高度、
+ * 同下缘淡出，视觉与手机版一致，只是容器不同（不随列表滚动）。
+ */
+@Composable
+fun CollapsingCover(coverUrl: String, name: String, height: Dp, fadeTo: Color) {
+    Box(Modifier.fillMaxWidth().height(height)) {
+        AsyncImage(coverUrl, name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0f to Color.Transparent,
+                        0.55f to Color.Transparent,
+                        1f to fadeTo,
                     ),
                 ),
-            )
-        }
+            ),
+        )
     }
 }
 

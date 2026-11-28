@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -89,9 +90,13 @@ fun DetailScaffold(
     errorContent: @Composable () -> Unit,
     titleBlock: @Composable ColumnScope.(titleFraction: Float) -> Unit,
     listContent: LazyListScope.() -> Unit,
+    // 本轮（0130）第 3 条：Pad 布局——左列（4）固定放封面 + 标题块，
+    // 右列（6）放歌曲列表独立滚动；手机（false）走原单列折叠封面。
+    pad: Boolean = false,
 ) {
     val listState = rememberLazyListState()
-    val showFloatingTitle by remember { derivedStateOf { listState.isTitleScrolledOut() } }
+    // Pad 下标题常驻左列、永不滚出，悬浮标题不触发。
+    val showFloatingTitle by remember { derivedStateOf { !pad && listState.isTitleScrolledOut() } }
     LaunchedEffect(showFloatingTitle) { onHeaderVisible(showFloatingTitle) }
     BoxWithConstraints(
         Modifier.fillMaxSize().background(
@@ -112,6 +117,32 @@ fun DetailScaffold(
             // 歌手页 titleLarge 加粗 + 居中 + 全宽按钮）——不在本轮统一
             // 范围内，各页原样传入。
             errorContent()
+        } else if (pad) {
+            // 本轮（0130）第 3 条：Pad 4:6 分栏——封面区域本身不动
+            // （同高度口径 maxHeight×1/3、同下缘淡出），只是从列表
+            // 第 0 项搬进左列固定区（不滚动）；标题块（歌单/歌手名、
+            // 播放控制、时长统计、介绍）在封面下方同列固定；右列是
+            // 歌曲列表，独立滚动，底部淡出保留。整页渐变背景不变。
+            Row(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(4f).fillMaxHeight()) {
+                    CollapsingCover(coverUrl, coverName, coverHeight, coverFadeTo)
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) {
+                        titleBlock(titleFraction)
+                    }
+                }
+                Box(Modifier.weight(6f).fillMaxHeight()) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = bottomPadding),
+                        content = listContent,
+                    )
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bottomFadeHeight)
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, bottomFadeTo))),
+                    )
+                }
+            }
         } else {
             Box(Modifier.fillMaxSize()) {
                 // 本轮（0124）第 1 项：自研回弹已移除，列表回到平台默认 overscroll。

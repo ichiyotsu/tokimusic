@@ -15,11 +15,13 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -119,10 +121,12 @@ import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -160,7 +164,9 @@ import com.tokimusic.app.ui.theme.TokiPlayKey
 import com.tokimusic.app.ui.theme.TokiPlayKeyIcon
 import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.TokiScrollChipBackdrop
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
@@ -523,7 +529,7 @@ private enum class PlayerView { Cover, Lyrics, Queue }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalAnimationApi::class)
 @Composable
-fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, coverColors: CoverColors, onOpenArtist: (Long) -> Unit = {}, onOpenQqArtist: (String) -> Unit = {}) {
+fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, coverColors: CoverColors, onOpenArtist: (Long) -> Unit = {}, onOpenQqArtist: (String) -> Unit = {}, pad: Boolean = false) {
     val state by vm.player.state.collectAsState()
     val playMode by vm.player.playMode.collectAsState()
     val lyrics by vm.lyrics.collectAsState()
@@ -573,12 +579,7 @@ fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, cov
     val onCover = coverColors.onCoverText()
     val onCoverDim = coverColors.onCoverTextDim()
     val buttonBg = coverColors.onCoverButtonBg()
-    // 第 13 项：播放键圆角随播放态做动画——播放时全圆角胶囊，暂停时 28dp。
-    val playCorner by animateDpAsState(
-        targetValue = if (state.isPlaying) 42.dp else 28.dp,
-        animationSpec = scheme.defaultSpatialSpec(),
-        label = "playKeyCorner",
-    )
+    // 第 13 项的播放键圆角动画已随控制簇搬进 PlayerControlCluster。
     // 第五轮第 20(a) 项：封面圆角随视图切换插值（大封面 20dp ↔ 迷你 12dp，
     // 与视图切换同 spec；0.1.18 第 6 项：之前手写 tween(300)，改 spatial spec）。
     val coverCorner by animateDpAsState(
@@ -586,9 +587,7 @@ fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, cov
         animationSpec = scheme.defaultSpatialSpec(),
         label = "coverCorner",
     )
-    // 第五轮第 21 项：封面点按的独立按压源（与控制区 shield 分开，避免
-    // 按播放键时封面也跟着缩放）。
-    val coverPress = remember { MutableInteractionSource() }
+    // 第五轮第 21 项的封面点按按压源已随封面搬进 PlayerCoverArt。
     // 歌词区底部淡出端色（0.1.7 真机反馈的黑条）：面板渐变从面板顶画到底，
     // 淡出层却只到歌词区底部（约 60% 高），直接用 coverColors.bottom 会比
     // 身后背景深一截。量出面板高与歌词区高，取该位置的真实渐变色。
@@ -600,7 +599,7 @@ fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, cov
     // 第 11 项：点空白区域返回。根布局接点击；封面/歌词区与控制区各放
     // 一个无操作点击屏蔽，点它们不返回（按钮/滑块/歌词滚动照常）。
     val blankBack = remember { MutableInteractionSource() }
-    val shield = remember { MutableInteractionSource() }
+    // 控制区的点击屏蔽（shield）已随控制簇搬进 PlayerControlCluster。
     // 第六轮第 36 项：播放器页歌手名可点进歌手页；QQ 歌的歌手按 mid
     // 进 QQ 歌手页（0.1.15 第 2 项，之前是“暂不支持”提示）；QQ 歌
     // 没有歌手 mid 时仍提示（不进网易云页，id 不是同一空间）。
@@ -621,6 +620,74 @@ fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, cov
             ).show()
         }
     }
+    // 本轮（0130）第 4 条：歌词 / 队列两个 pane 抽成组合 lambda——手机版
+    // 在上半区 AnimatedContent 里按 playerView 切换，Pad 版常驻右列
+    // （队列时切队列），内容与手势只有一份实现。单击动作两端不同
+    // （手机回封面视图、Pad 只退沉浸），由调用方以 onTapAction 传入；
+    // 双击进/出沉浸两端一致，在 lambda 内处理。
+    val lyricsPane: @Composable (onTapAction: () -> Unit) -> Unit = { onTapAction ->
+        // 第五轮第 22 项：歌词区空白手势——单击动作见上；沉浸式下单击
+        // 逐级退回普通歌词视图。行点击与“回到当前行”按钮是子级，优先
+        // 消费点击；滚动手势不被 detectTapGestures 消费。固有代价：
+        // onTap 要等约 300ms 双击超时确认不是双击才触发，单击体感约
+        // 慢半秒；若真机觉得拖沓，退路是取消双击、改回单击进沉浸
+        // （第 17 项原方案）。
+        Box(
+            Modifier.fillMaxSize()
+                .pointerInput(immersiveLyrics) {
+                    detectTapGestures(
+                        onTap = { onTapAction() },
+                        onDoubleTap = { immersiveLyrics = !immersiveLyrics },
+                    )
+                },
+        ) {
+            LyricsView(
+                lyrics,
+                positionProvider = { vm.player.currentPosition() },
+                Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                showTranslation = vm.store.showTranslation,
+                // 第五轮第 26 项：罗马音显示（设置 → 歌词，默认关）。
+                showRomaji = vm.store.showRomaji,
+                // 0.1.13 第 5 项：逐字高亮默认开（设置里的
+                // karaokeHighlight），话筒开关按钮已删。
+                karaokeHighlight = vm.store.karaokeHighlight,
+                // 本轮（0124）第 17 项：歌词距离模糊开关。
+                distanceBlurEnabled = vm.store.lyricDistanceBlur,
+                // 0.1.15 第 6 项：逐字时序偏移（更多页可调，
+                // -500..+500ms，0 = 跟随原时间轴）。
+                timingOffsetMs = vm.store.lyricTimingOffsetMs,
+                // 0.1.13 第 3 项：暂停时逐字轮询降频。
+                isPlaying = state.isPlaying,
+                coverColors = coverColors,
+                hazeState = hazeState,
+                // 第五轮第 17 项：沉浸式下歌词区撑满，“回到当前行”
+                // 按钮一并弹到最底（LyricsView 内按 immersive 调整）。
+                immersive = immersiveLyrics,
+                // 第三轮第 8 项：切页时行 stagger 入场。
+                animateEntrance = true,
+                // 0.1.17 第 8 项：歌词字体功能删除——歌词默认
+                // Inter（LyricsView 的 fontFamily 默认值）。
+                // 底部淡出端色取歌词区底部位置的真实背景色（黑条修复）。
+                bottomFadeColor = bottomFadeColor,
+                // 第五轮第 6 项：点歌词行跳到该行开头；暂停时只
+                // 跳转、不自动播放（seekTo 在暂停态同样有效）。
+                onSeek = { vm.player.seekTo(it) },
+            )
+        }
+    }
+    val queuePane: @Composable () -> Unit = {
+        // 0.1.12：队列是与封面、歌词平级的视图（参考图同款：顶部三个
+        // 模式 pill + “继续播放” + 队列列表，底部仍是迷你信息 + 进度
+        // 条 + 播放控制 + 底部三钮）。
+        QueueView(
+            state = state,
+            playMode = playMode,
+            onModeTap = { vm.player.setPlayMode(nextModeAfterTap(playMode, it)) },
+            coverColors = coverColors,
+            onJump = { vm.player.jumpTo(it) },
+            onLongPressSong = { vm.openSongActions(it) },
+        )
+    }
     // 0.1.13 第 13 项：共享元素过渡已删——封面↔歌词切换时封面
     // 飞向左下迷你封面的共享元素飞行是闪烁的来源；改走显式淡入
     // 淡出 + 缩放（大封面退出淡出 + 缩到 0.94，迷你条淡入 + 从
@@ -630,6 +697,64 @@ fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, cov
             .clickable(interactionSource = blankBack, indication = null) { onBack() },
     ) {
         Box(Modifier.fillMaxSize().background(coverColors.toBrush()).onSizeChanged { panelHeightPx = it.height })
+        if (pad) {
+            // 本轮（0130）第 4 条：Pad 4:6——左列封面 + 控制簇（固定），
+            // 右列歌词（队列视图时切队列，与手机版共用 playerView）。
+            // 左列宽走 padPlayerLeftWidthDp：名义 4:6，控制行放不下时
+            // 有 376dp 下限（见该函数注释）。沉浸歌词时左列横向收起、
+            // 歌词占满整行（与手机版沉浸语义一致）。
+            val padLeftWidth = padPlayerLeftWidthDp(LocalConfiguration.current.screenWidthDp.toFloat()).dp
+            Row(Modifier.fillMaxSize().padding(top = 8.dp).navigationBarsPadding()) {
+                AnimatedVisibility(
+                    visible = !immersiveLyrics,
+                    enter = fadeIn(scheme.defaultEffectsSpec()) + expandHorizontally(scheme.defaultSpatialSpec()),
+                    exit = fadeOut(scheme.defaultEffectsSpec()) + shrinkHorizontally(scheme.defaultSpatialSpec()),
+                    modifier = Modifier.width(padLeftWidth).fillMaxHeight(),
+                ) {
+                    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+                        PlayerCoverArt(
+                            song, coverCorner,
+                            onClick = { playerView = PlayerView.Lyrics },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        PlayerControlCluster(
+                            vm = vm,
+                            state = state,
+                            song = song,
+                            liked = liked,
+                            playLabel = playLabel,
+                            onCover = onCover,
+                            onCoverDim = onCoverDim,
+                            buttonBg = buttonBg,
+                            playerView = playerView,
+                            onPlayerViewChange = { playerView = it },
+                            openPlayerArtist = openPlayerArtist,
+                            onShowMore = { showMore = true },
+                            pos = pos,
+                            onSeekCommitted = { pos = it },
+                        )
+                    }
+                }
+                Box(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .onSizeChanged {
+                            if (panelHeightPx > 0 && it.height > 0) {
+                                lyricsBottomFraction =
+                                    ((with(density) { 8.dp.toPx() } + it.height) / panelHeightPx).coerceIn(0f, 1f)
+                            }
+                        },
+                ) {
+                    if (playerView == PlayerView.Queue) {
+                        queuePane()
+                    } else {
+                        // Pad 无封面视图可回：单击只退沉浸，双击进/出沉浸
+                        // 在 lyricsPane 内处理。
+                        lyricsPane { if (immersiveLyrics) immersiveLyrics = false }
+                    }
+                }
+            }
+        } else {
         Column(Modifier.fillMaxSize().padding(top = 8.dp).navigationBarsPadding()) {
             Box(
                 Modifier.weight(1f).fillMaxWidth()
@@ -679,95 +804,21 @@ fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, cov
                     modifier = Modifier.fillMaxSize(),
                 ) { view ->
                     if (view == PlayerView.Lyrics) {
-                        // 第五轮第 22 项：歌词区空白手势——单击回封面视图、
-                        // 双击进/出沉浸式；沉浸式下单击逐级退回普通歌词视图
-                        // （再单击才回封面）。行点击与“回到当前行”按钮是子级，
-                        // 优先消费点击；滚动手势不被 detectTapGestures 消费。
-                        // 固有代价：onTap 要等约 300ms 双击超时确认不是双击
-                        // 才触发，单击回封面体感约慢半秒；若真机觉得拖沓，
-                        // 退路是取消双击、改回单击进沉浸（第 17 项原方案）。
-                        Box(
-                            Modifier.fillMaxSize()
-                                .pointerInput(immersiveLyrics) {
-                                    detectTapGestures(
-                                        onTap = {
-                                            if (immersiveLyrics) immersiveLyrics = false
-                                            else playerView = PlayerView.Cover
-                                        },
-                                        onDoubleTap = { immersiveLyrics = !immersiveLyrics },
-                                    )
-                                },
-                        ) {
-                            LyricsView(
-                                lyrics,
-                                positionProvider = { vm.player.currentPosition() },
-                                Modifier.fillMaxSize().padding(horizontal = 24.dp),
-                                showTranslation = vm.store.showTranslation,
-                                // 第五轮第 26 项：罗马音显示（设置 → 歌词，默认关）。
-                                showRomaji = vm.store.showRomaji,
-                                // 0.1.13 第 5 项：逐字高亮默认开（设置里的
-                                // karaokeHighlight），话筒开关按钮已删。
-                                karaokeHighlight = vm.store.karaokeHighlight,
-                                // 本轮（0124）第 17 项：歌词距离模糊开关。
-                                distanceBlurEnabled = vm.store.lyricDistanceBlur,
-                                // 0.1.15 第 6 项：逐字时序偏移（更多页可调，
-                                // -500..+500ms，0 = 跟随原时间轴）。
-                                timingOffsetMs = vm.store.lyricTimingOffsetMs,
-                                // 0.1.13 第 3 项：暂停时逐字轮询降频。
-                                isPlaying = state.isPlaying,
-                                coverColors = coverColors,
-                                hazeState = hazeState,
-                                // 第五轮第 17 项：沉浸式下歌词区撑满，“回到当前行”
-                                // 按钮一并弹到最底（LyricsView 内按 immersive 调整）。
-                                immersive = immersiveLyrics,
-                                // 第三轮第 8 项：切页时行 stagger 入场。
-                                animateEntrance = true,
-                                // 0.1.17 第 8 项：歌词字体功能删除——歌词默认
-                                // Inter（LyricsView 的 fontFamily 默认值）。
-                                // 底部淡出端色取歌词区底部位置的真实背景色（黑条修复）。
-                                bottomFadeColor = bottomFadeColor,
-                                // 第五轮第 6 项：点歌词行跳到该行开头；暂停时只
-                                // 跳转、不自动播放（seekTo 在暂停态同样有效）。
-                                onSeek = { vm.player.seekTo(it) },
-                            )
+                        // 歌词 pane（本轮 0130 抽 lambda 共用）：手机版单击
+                        // 回封面视图、沉浸式下单击先退沉浸。
+                        lyricsPane {
+                            if (immersiveLyrics) immersiveLyrics = false
+                            else playerView = PlayerView.Cover
                         }
                     } else if (view == PlayerView.Queue) {
-                        // 0.1.12：队列是与封面、歌词平级的全屏视图（参考图
-                        // 同款：顶部三个模式 pill + “继续播放” + 队列列表，
-                        // 底部仍是迷你信息 + 进度条 + 播放控制 + 底部三钮）。
-                        QueueView(
-                            state = state,
-                            playMode = playMode,
-                            onModeTap = { vm.player.setPlayMode(nextModeAfterTap(playMode, it)) },
-                            coverColors = coverColors,
-                            onJump = { vm.player.jumpTo(it) },
-                            onLongPressSong = { vm.openSongActions(it) },
-                        )
+                        queuePane()
                     } else {
                         // 第五轮第 21 项：点封面进歌词视图（轻微缩放反馈、无水波纹）。
-                        Box(
-                            Modifier.fillMaxSize().padding(horizontal = 24.dp)
-                                .clickable(interactionSource = coverPress, indication = null) { playerView = PlayerView.Lyrics },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            // 0.1.13 第 9 项：封面背后垫一块同尺寸深色底——
-                            // 封面圆角抗锯齿边缘在浅色渐变上会透出一条白边，
-                            // 深色底让边缘像素向深色过渡，白边消失（待真机验）。
-                            Box(
-                                Modifier.fillMaxWidth().aspectRatio(1f)
-                                    .shadow(24.dp, RoundedCornerShape(coverCorner), clip = false)
-                                    .background(Color.Black.copy(alpha = 0.3f), RoundedCornerShape(coverCorner))
-                                    .clip(RoundedCornerShape(coverCorner))
-                                    .pressScale(coverPress),
-                            ) {
-                                AsyncImage(
-                                    song.picUrl,
-                                    song.name,
-                                    Modifier.matchParentSize(),
-                                    contentScale = ContentScale.Crop,
-                                )
-                            }
-                        }
+                        PlayerCoverArt(
+                            song, coverCorner,
+                            onClick = { playerView = PlayerView.Lyrics },
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                        )
                     }
                 }
             }
@@ -781,188 +832,24 @@ fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, cov
                 exit = fadeOut(scheme.defaultEffectsSpec()) + shrinkVertically(scheme.defaultSpatialSpec()),
                 modifier = Modifier.padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 8.dp),
             ) {
-            Column(
-                Modifier.clickable(interactionSource = shield, indication = null) {},
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-            // 0.1.13 第 13 项：标题行（迷你条 / 大标题）用 AnimatedContent
-            // 切换——迷你条淡入 + 从 0.94 放大（封面“缩到左下”的落点），
-            // 大标题反向淡出 + 缩小；共享元素已删。
-            AnimatedContent(
-                targetState = playerView != PlayerView.Cover,
-                transitionSpec = {
-                    // 0.1.18 第 6 项：缩放走 spatial spec（之前手写 tween(300)）。
-                    (fadeIn(scheme.defaultEffectsSpec()) + scaleIn(scheme.defaultSpatialSpec(), initialScale = 0.94f)) togetherWith
-                        (fadeOut(scheme.defaultEffectsSpec()) + scaleOut(scheme.defaultSpatialSpec(), targetScale = 0.94f))
-                },
-                label = "titleRow",
-            ) { mini ->
-                if (mini) {
-                    // 0.1.12：歌词与队列视图下标题行收成迷你条（小封面 + 歌名/
-                    // 歌手 + 喜欢/更多），封面视图用大标题块；参考图三视图同款。
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        // 第五轮第 20(a) 项：迷你封面（现有位置，不新增元素）；
-                        // 第 21 项：点它回封面视图。
-                        AsyncImage(
-                            song.picUrl,
-                            song.name,
-                            Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
-                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { playerView = PlayerView.Cover },
-                            contentScale = ContentScale.Crop,
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        SongTitleBlock(
-                            song,
-                            Modifier.weight(1f),
-                            textColor = onCover, dimColor = onCoverDim,
-                            onOpenArtist = openPlayerArtist,
-                        )
-                        TitleActions(liked, { vm.toggleLike(song.id) }, buttonTint = onCover, buttonBg = buttonBg) { showMore = true }
-                    }
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SongTitleBlock(
-                            song,
-                            Modifier.weight(1f),
-                            textColor = onCover, dimColor = onCoverDim,
-                            onOpenArtist = openPlayerArtist,
-                        )
-                        TitleActions(liked, { vm.toggleLike(song.id) }, buttonTint = onCover, buttonBg = buttonBg) { showMore = true }
-                    }
-                }
+                PlayerControlCluster(
+                    vm = vm,
+                    state = state,
+                    song = song,
+                    liked = liked,
+                    playLabel = playLabel,
+                    onCover = onCover,
+                    onCoverDim = onCoverDim,
+                    buttonBg = buttonBg,
+                    playerView = playerView,
+                    onPlayerViewChange = { playerView = it },
+                    openPlayerArtist = openPlayerArtist,
+                    onShowMore = { showMore = true },
+                    pos = pos,
+                    onSeekCommitted = { pos = it },
+                )
             }
-                // 进度条：T 形滑块（竖线手柄穿过横线）。SliderState 版才有
-                // thumb 插槽；拖拽中不同步播放进度，松手后恢复跟随。
-                // 本轮（0128）第 15 条（不跟手根因）：旧实现 onValueChange
-                // 里逐 tick 调 seekTo 并回写 pos——seek 是异步的，200ms
-                // 轮询随即把尚未生效的旧位置写回 pos，LaunchedEffect(pos)
-                // 又在 isDragged 传播的空窗把滑块拽回旧位，手指与滑块
-                // 互相打架。改：拖拽期间 SliderState 是唯一真相源（内部
-                // 按手势 1:1 更新），onValueChange 不 seek、不写 pos；
-                // 时间文本拖拽中直接读 sliderState；松手（onValueChange
-                // Finished）才提交一次 seek 并回写 pos；提交后 700ms 内
-                // 轮询的旧位置不回灌滑块（seek 生效守卫）。
-                val sliderInteraction = remember { MutableInteractionSource() }
-                val sliderDragging by sliderInteraction.collectIsDraggedAsState()
-                val sliderState = remember(song.id, song.durationMs) {
-                    SliderState(0f, 0, 0f..song.durationMs.coerceAtLeast(1).toFloat())
-                }
-                var seekGuardUntilMs by remember { mutableLongStateOf(0L) }
-                LaunchedEffect(pos) {
-                    if (!sliderDragging && System.currentTimeMillis() >= seekGuardUntilMs) {
-                        sliderState.value = pos.toFloat()
-                    }
-                }
-                Column {
-                    Slider(
-                        state = sliderState,
-                        onValueChange = { },
-                        onValueChangeFinished = {
-                            val target = sliderState.value.toLong()
-                            vm.player.seekTo(target)
-                            pos = target
-                            seekGuardUntilMs = System.currentTimeMillis() + 700L
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = onCover,
-                            activeTrackColor = onCover,
-                            inactiveTrackColor = onCover.copy(alpha = 0.3f),
-                        ),
-                        interactionSource = sliderInteraction,
-                        thumb = {
-                            Box(
-                                Modifier.size(width = 4.dp, height = 28.dp)
-                                    .background(onCover, RoundedCornerShape(2.dp)),
-                            )
-                        },
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            formatClock(if (sliderDragging) sliderState.value.toLong() else pos),
-                            style = MaterialTheme.typography.labelLarge, color = onCover,
-                        )
-                        Text(formatClock(song.durationMs), style = MaterialTheme.typography.labelLarge, color = onCoverDim)
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TokiLongPressLabel(stringResource(R.string.player_prev)) {
-                        CircleArtButton(Icons.Rounded.SkipPrevious, onCover, size = 72.dp, iconSize = 36.dp, bgColor = buttonBg) { vm.player.previous() }
-                    }
-                    Spacer(Modifier.width(28.dp))
-                    TokiLongPressLabel(playLabel) {
-                        val interaction = remember { MutableInteractionSource() }
-                        Box(
-                            Modifier.size(width = 128.dp, height = 84.dp)
-                                .clip(RoundedCornerShape(playCorner))
-                                .background(TokiPlayKey)
-                                .clickable(interactionSource = interaction, indication = ripple()) { vm.player.toggle() }
-                                .pressRebound(interaction),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            // 0.1.18 第 6 项：播放/暂停 icon 切换补淡入淡出 + 缩放（之前瞬切）。
-                            AnimatedContent(
-                                targetState = state.isPlaying,
-                                transitionSpec = {
-                                    (fadeIn(scheme.defaultEffectsSpec()) + scaleIn(scheme.defaultSpatialSpec(), initialScale = 0.8f)) togetherWith
-                                        (fadeOut(scheme.defaultEffectsSpec()) + scaleOut(scheme.defaultSpatialSpec(), targetScale = 0.8f))
-                                },
-                                label = "playKeyIcon",
-                            ) { playing ->
-                                Icon(
-                                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = playLabel,
-                                    tint = TokiPlayKeyIcon,
-                                    modifier = Modifier.size(40.dp),
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(28.dp))
-                    TokiLongPressLabel(stringResource(R.string.player_next)) {
-                        CircleArtButton(Icons.Rounded.SkipNext, onCover, size = 72.dp, iconSize = 36.dp, bgColor = buttonBg) { vm.player.next() }
-                    }
-                }
-                // 第六轮第 28 项：恢复歌词 + 队列两个底钮（投放留在 More）——
-                // 在播放控制行下方，SpaceBetween、16dp 横向、6dp 纵向；
-                // 歌词钮恒实心引号，长按提示随视图切“歌词/返回封面”；队列钮
-                // 实心，点开队列；沉浸时随控制区一起淡出。
-                // 0.1.11 修复轮：两个底钮去掉背景（只留图标，不动上一首/
-                // 下一首和标题行按钮）；中间加声音钮，点一下调安卓原生
-                // 音量面板（AudioManager FLAG_SHOW_UI；One UI 的面板自带
-                // 媒体输出切换，可连蓝牙耳机），不自画音量条、不跳蓝牙设置页。
-                // 0.1.13 第 14 项：底部三钮去掉选中态圆形底（0.1.12
-                // 刚加的选中底去掉，三个钮永远只有图标，无背景）；
-                // 声音钮点一下弹安卓原生音量面板（0.1.11 做法不变）。
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    TokiLongPressLabel(if (playerView == PlayerView.Lyrics) stringResource(R.string.player_back_to_cover) else stringResource(R.string.player_lyrics_label)) {
-                        CircleArtButton(
-                            Icons.Rounded.FormatQuote, onCover,
-                            bgColor = Color.Transparent,
-                        ) { playerView = if (playerView == PlayerView.Lyrics) PlayerView.Cover else PlayerView.Lyrics }
-                    }
-                    TokiLongPressLabel(stringResource(R.string.player_volume)) {
-                        CircleArtButton(Icons.Rounded.VolumeUp, onCover, bgColor = Color.Transparent) {
-                            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                            audioManager?.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
-                        }
-                    }
-                    TokiLongPressLabel(stringResource(R.string.player_queue_label)) {
-                        CircleArtButton(
-                            Icons.Rounded.QueueMusic, onCover,
-                            bgColor = Color.Transparent,
-                        ) { playerView = if (playerView == PlayerView.Queue) PlayerView.Cover else PlayerView.Queue }
-                    }
-                }
-            }
-            }
+        }
         }
     }
     if (showMore) MoreSheet(
@@ -986,7 +873,271 @@ fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, cov
             } else Toast.makeText(context, context.getString(R.string.player_cast_unavailable), Toast.LENGTH_SHORT).show()
         },
         onDismiss = { showMore = false },
+        // 本轮（0130）第 6 条：Pad 时「更多」改右下停靠面板。
+        docked = pad,
     )
+}
+
+/**
+ * 本轮（0130）第 4 条：Pad 播放器左列宽（纯函数，JVM 单测覆盖）——
+ * 名义 4:6（窗口宽 × 0.4），但控制簇的播放控制行总宽 328dp
+ * （72+28+128+28+72）+ 左右 24dp 边距 = 376dp 是硬下限，低于它
+ * 按钮会溢出裁切；故 0.4 倍宽不足 376 时取 376（≥940dp 窗口起恢复
+ * 纯 4:6）。上限留给右列歌词至少 200dp。
+ */
+internal fun padPlayerLeftWidthDp(windowWidthDp: Float): Float =
+    (windowWidthDp * 0.4f).coerceAtLeast(376f).coerceAtMost((windowWidthDp - 200f).coerceAtLeast(0f))
+
+/**
+ * 播放器大封面（本轮 0130 第 4 条从 PlayerScreen 抽出共用）：手机版在
+ * 上半区居中显示、点按进歌词视图；Pad 版常驻左列顶部。视觉与抽出前
+ * 一致——同尺寸（fillMaxWidth 正方形）、同深色垫底（第 9 项白边修复）、
+ * 同 pressScale 按压反馈；点按动作由调用方传入。
+ */
+@Composable
+private fun PlayerCoverArt(song: Song, coverCorner: Dp, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    // 第五轮第 21 项：封面点按的独立按压源（与控制区 shield 分开，避免
+    // 按播放键时封面也跟着缩放）。
+    val coverPress = remember { MutableInteractionSource() }
+    Box(
+        modifier.clickable(interactionSource = coverPress, indication = null) { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        // 0.1.13 第 9 项：封面背后垫一块同尺寸深色底——
+        // 封面圆角抗锯齿边缘在浅色渐变上会透出一条白边，
+        // 深色底让边缘像素向深色过渡，白边消失（待真机验）。
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(1f)
+                .shadow(24.dp, RoundedCornerShape(coverCorner), clip = false)
+                .background(Color.Black.copy(alpha = 0.3f), RoundedCornerShape(coverCorner))
+                .clip(RoundedCornerShape(coverCorner))
+                .pressScale(coverPress),
+        ) {
+            AsyncImage(
+                song.picUrl,
+                song.name,
+                Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop,
+            )
+        }
+    }
+}
+
+/**
+ * 播放器控制簇（本轮 0130 第 4 条从 PlayerScreen 抽出共用）：标题行
+ * （大标题 / 迷你条）+ 进度条 + 播放控制行 + 底部三钮。手机版在
+ * 控制区 AnimatedVisibility 里用它（沉浸歌词时整簇收起）；Pad 版放
+ * 左列封面下方，标题行仍按 playerView 走同一套大/迷你切换。状态
+ * 回写（视图切换 / seek 提交 / 打开更多）走回调，行为与抽出前一致。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PlayerControlCluster(
+    vm: AppViewModel,
+    state: PlayerState,
+    song: Song,
+    liked: Boolean,
+    playLabel: String,
+    onCover: Color,
+    onCoverDim: Color,
+    buttonBg: Color,
+    playerView: PlayerView,
+    onPlayerViewChange: (PlayerView) -> Unit,
+    openPlayerArtist: (Long) -> Unit,
+    onShowMore: () -> Unit,
+    pos: Long,
+    onSeekCommitted: (Long) -> Unit,
+) {
+    val scheme = MaterialTheme.motionScheme
+    val context = LocalContext.current
+    val shield = remember { MutableInteractionSource() }
+    // 第 13 项：播放键圆角随播放态做动画——播放时全圆角胶囊，暂停时 28dp。
+    val playCorner by animateDpAsState(
+        targetValue = if (state.isPlaying) 42.dp else 28.dp,
+        animationSpec = scheme.defaultSpatialSpec(),
+        label = "playKeyCorner",
+    )
+    Column(
+        Modifier.clickable(interactionSource = shield, indication = null) {},
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+    // 0.1.13 第 13 项：标题行（迷你条 / 大标题）用 AnimatedContent
+    // 切换——迷你条淡入 + 从 0.94 放大（封面“缩到左下”的落点），
+    // 大标题反向淡出 + 缩小；共享元素已删。
+    AnimatedContent(
+        targetState = playerView != PlayerView.Cover,
+        transitionSpec = {
+            // 0.1.18 第 6 项：缩放走 spatial spec（之前手写 tween(300)）。
+            (fadeIn(scheme.defaultEffectsSpec()) + scaleIn(scheme.defaultSpatialSpec(), initialScale = 0.94f)) togetherWith
+                (fadeOut(scheme.defaultEffectsSpec()) + scaleOut(scheme.defaultSpatialSpec(), targetScale = 0.94f))
+        },
+        label = "titleRow",
+    ) { mini ->
+        if (mini) {
+            // 0.1.12：歌词与队列视图下标题行收成迷你条（小封面 + 歌名/
+            // 歌手 + 喜欢/更多），封面视图用大标题块；参考图三视图同款。
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // 第五轮第 20(a) 项：迷你封面（现有位置，不新增元素）；
+                // 第 21 项：点它回封面视图。
+                AsyncImage(
+                    song.picUrl,
+                    song.name,
+                    Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onPlayerViewChange(PlayerView.Cover) },
+                    contentScale = ContentScale.Crop,
+                )
+                Spacer(Modifier.width(12.dp))
+                SongTitleBlock(
+                    song,
+                    Modifier.weight(1f),
+                    textColor = onCover, dimColor = onCoverDim,
+                    onOpenArtist = openPlayerArtist,
+                )
+                TitleActions(liked, { vm.toggleLike(song.id) }, buttonTint = onCover, buttonBg = buttonBg) { onShowMore() }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SongTitleBlock(
+                    song,
+                    Modifier.weight(1f),
+                    textColor = onCover, dimColor = onCoverDim,
+                    onOpenArtist = openPlayerArtist,
+                )
+                TitleActions(liked, { vm.toggleLike(song.id) }, buttonTint = onCover, buttonBg = buttonBg) { onShowMore() }
+            }
+        }
+    }
+        // 进度条：T 形滑块（竖线手柄穿过横线）。SliderState 版才有
+        // thumb 插槽；拖拽中不同步播放进度，松手后恢复跟随。
+        // 本轮（0128）第 15 条（不跟手根因）：旧实现 onValueChange
+        // 里逐 tick 调 seekTo 并回写 pos——seek 是异步的，200ms
+        // 轮询随即把尚未生效的旧位置写回 pos，LaunchedEffect(pos)
+        // 又在 isDragged 传播的空窗把滑块拽回旧位，手指与滑块
+        // 互相打架。改：拖拽期间 SliderState 是唯一真相源（内部
+        // 按手势 1:1 更新），onValueChange 不 seek、不写 pos；
+        // 时间文本拖拽中直接读 sliderState；松手（onValueChange
+        // Finished）才提交一次 seek 并回写 pos；提交后 700ms 内
+        // 轮询的旧位置不回灌滑块（seek 生效守卫）。
+        val sliderInteraction = remember { MutableInteractionSource() }
+        val sliderDragging by sliderInteraction.collectIsDraggedAsState()
+        val sliderState = remember(song.id, song.durationMs) {
+            SliderState(0f, 0, 0f..song.durationMs.coerceAtLeast(1).toFloat())
+        }
+        var seekGuardUntilMs by remember { mutableLongStateOf(0L) }
+        LaunchedEffect(pos) {
+            if (!sliderDragging && System.currentTimeMillis() >= seekGuardUntilMs) {
+                sliderState.value = pos.toFloat()
+            }
+        }
+        Column {
+            Slider(
+                state = sliderState,
+                onValueChange = { },
+                onValueChangeFinished = {
+                    val target = sliderState.value.toLong()
+                    vm.player.seekTo(target)
+                    onSeekCommitted(target)
+                    seekGuardUntilMs = System.currentTimeMillis() + 700L
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = SliderDefaults.colors(
+                    thumbColor = onCover,
+                    activeTrackColor = onCover,
+                    inactiveTrackColor = onCover.copy(alpha = 0.3f),
+                ),
+                interactionSource = sliderInteraction,
+                thumb = {
+                    Box(
+                        Modifier.size(width = 4.dp, height = 28.dp)
+                            .background(onCover, RoundedCornerShape(2.dp)),
+                    )
+                },
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    formatClock(if (sliderDragging) sliderState.value.toLong() else pos),
+                    style = MaterialTheme.typography.labelLarge, color = onCover,
+                )
+                Text(formatClock(song.durationMs), style = MaterialTheme.typography.labelLarge, color = onCoverDim)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TokiLongPressLabel(stringResource(R.string.player_prev)) {
+                CircleArtButton(Icons.Rounded.SkipPrevious, onCover, size = 72.dp, iconSize = 36.dp, bgColor = buttonBg) { vm.player.previous() }
+            }
+            Spacer(Modifier.width(28.dp))
+            TokiLongPressLabel(playLabel) {
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    Modifier.size(width = 128.dp, height = 84.dp)
+                        .clip(RoundedCornerShape(playCorner))
+                        .background(TokiPlayKey)
+                        .clickable(interactionSource = interaction, indication = ripple()) { vm.player.toggle() }
+                        .pressRebound(interaction),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // 0.1.18 第 6 项：播放/暂停 icon 切换补淡入淡出 + 缩放（之前瞬切）。
+                    AnimatedContent(
+                        targetState = state.isPlaying,
+                        transitionSpec = {
+                            (fadeIn(scheme.defaultEffectsSpec()) + scaleIn(scheme.defaultSpatialSpec(), initialScale = 0.8f)) togetherWith
+                                (fadeOut(scheme.defaultEffectsSpec()) + scaleOut(scheme.defaultSpatialSpec(), targetScale = 0.8f))
+                        },
+                        label = "playKeyIcon",
+                    ) { playing ->
+                        Icon(
+                            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = playLabel,
+                            tint = TokiPlayKeyIcon,
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(28.dp))
+            TokiLongPressLabel(stringResource(R.string.player_next)) {
+                CircleArtButton(Icons.Rounded.SkipNext, onCover, size = 72.dp, iconSize = 36.dp, bgColor = buttonBg) { vm.player.next() }
+            }
+        }
+        // 第六轮第 28 项：恢复歌词 + 队列两个底钮（投放留在 More）——
+        // 在播放控制行下方，SpaceBetween、16dp 横向、6dp 纵向；
+        // 歌词钮恒实心引号，长按提示随视图切“歌词/返回封面”；队列钮
+        // 实心，点开队列；沉浸时随控制区一起淡出。
+        // 0.1.11 修复轮：两个底钮去掉背景（只留图标，不动上一首/
+        // 下一首和标题行按钮）；中间加声音钮，点一下调安卓原生
+        // 音量面板（AudioManager FLAG_SHOW_UI；One UI 的面板自带
+        // 媒体输出切换，可连蓝牙耳机），不自画音量条、不跳蓝牙设置页。
+        // 0.1.13 第 14 项：底部三钮去掉选中态圆形底（0.1.12
+        // 刚加的选中底去掉，三个钮永远只有图标，无背景）；
+        // 声音钮点一下弹安卓原生音量面板（0.1.11 做法不变）。
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            TokiLongPressLabel(if (playerView == PlayerView.Lyrics) stringResource(R.string.player_back_to_cover) else stringResource(R.string.player_lyrics_label)) {
+                CircleArtButton(
+                    Icons.Rounded.FormatQuote, onCover,
+                    bgColor = Color.Transparent,
+                ) { onPlayerViewChange(if (playerView == PlayerView.Lyrics) PlayerView.Cover else PlayerView.Lyrics) }
+            }
+            TokiLongPressLabel(stringResource(R.string.player_volume)) {
+                CircleArtButton(Icons.Rounded.VolumeUp, onCover, bgColor = Color.Transparent) {
+                    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    audioManager?.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+                }
+            }
+            TokiLongPressLabel(stringResource(R.string.player_queue_label)) {
+                CircleArtButton(
+                    Icons.Rounded.QueueMusic, onCover,
+                    bgColor = Color.Transparent,
+                ) { onPlayerViewChange(if (playerView == PlayerView.Queue) PlayerView.Cover else PlayerView.Queue) }
+            }
+        }
+    }
 }
 
 /**
@@ -1363,7 +1514,15 @@ private fun MoreSheet(
     // 第 18 项：打开安卓原生投放窗（调用方先关弹窗再执行）。
     onCast: () -> Unit,
     onDismiss: () -> Unit,
+    // 本轮（0130）第 6 条：Pad 时不用 ModalBottomSheet——其
+    // sheetMaxWidth 在宽屏上居中限宽（M3 1.5.0-beta02 实证），面板
+    // 右靠停不到屏幕右缘；改走应用内右下停靠面板 MoreSheetDocked。
+    docked: Boolean = false,
 ) {
+    if (docked) {
+        MoreSheetDocked(song, vm, hazeState, coverColors, castActive, onPlayNext, onCast, onDismiss)
+        return
+    }
     // 第六轮第 25 项：与设置弹窗同款 skipPartiallyExpanded = true，内容
     // 加长时也不会先停在 50% 半展开锚点（内容短时无视觉变化）。
     // 本轮第 9 条：面板底改毛玻璃——模糊与 MiniPlayer 同款
@@ -1386,126 +1545,214 @@ private fun MoreSheet(
                 moreSheetGlassVeil(coverColors.top, coverColors.bottom, lightMode = !LocalDarkTheme.current),
             ),
         ) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
-            // 本轮（0126）第 6 项：封面的上边距与左边距对齐——左边距是
-            // 本列的 24dp 横向 padding；上边距 = 拖柄区 16（上）+ 4
-            // （柄高）+ 4（下）= 24dp，两边相等，封面在角上视觉平衡。
-            Box(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp)))
-            }
-            // 第 6 项：右侧信息列顶端与封面顶端对齐（原为居中对齐，
-            // 两行文字会比封面顶低一截）。
-            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AsyncImage(song.picUrl, song.name, Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
-                Column(Modifier.weight(1f)) {
-                    Text(song.name, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.name), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    // 0.1.17 第 6 项：时长放歌手名后面（“歌手名 · 时长”）。
-                    // 本轮（0128）第 4 条：行首源图标改回 SourceIcon 的
-                    // 默认品牌色（不再 tint 成文字灰）；文本改「歌手 ·
-                    // 专辑 · 时长」——专辑取 Song.albumName（源端真实
-                    // 字段），为空时整段省略；发行日期自本行移除（旧
-                    // 0126 第 8 条并入的 publishTime 段就此退出头部）。
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        SourceIcon(song.source, size = 16)
-                        Text(
-                            listOf(
-                                song.artistText,
-                                song.albumName,
-                                if (song.durationMs > 0) formatDuration(song.durationMs) else "",
-                            ).filter { it.isNotBlank() }.joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.artistText),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            // 本轮（0124）第 4 项：分组改套「我的」页的组件家族——
-            // TokiSettingsCard 分段卡（First/Middle/Last + 4dp 细缝）
-            // + 64dp 图标行（与设置页行同规格）；容器底色仍用半透明
-            // surfaceContainer 压在主题色玻璃上，保留磨砂透出感。
-            // 操作组：本轮（0126）第 4 项——动作按钮改两列网格
-            // （一张 Single 卡内两格 + 中间细分隔线），不再单列两行；
-            // 格高与单列行同为 64dp（第 7 项行高标准）。喜欢按钮已
-            // 按第 4 项整体移除（底栏随之取消），喜欢走播放器主
-            // 界面的星标按钮。
-            Spacer(Modifier.height(12.dp))
-            MoreSheetCard(SegmentPosition.Single) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    MoreSheetActionCell(
-                        if (castActive) Icons.Rounded.Cast else Icons.Outlined.Cast, stringResource(R.string.player_cast), onCast,
-                        Modifier.weight(1f),
-                    )
-                    Box(
-                        Modifier.width(1.dp).height(32.dp)
-                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)),
-                    )
-                    MoreSheetActionCell(
-                        Icons.Rounded.PlaylistAdd, stringResource(R.string.player_play_next), onPlayNext,
-                        Modifier.weight(1f).padding(start = 16.dp),
-                    )
-                }
-            }
-            // 歌词设定组：翻译 / 罗马音 / 逐字高亮 / 歌词模糊四个开关
-            // + 逐字时序（行 + 滑杆 + 说明同属末项）。与设置里的歌词
-            // 开关同一批 store 值，改完立即生效。
-            Spacer(Modifier.height(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                MoreSheetCard(SegmentPosition.First, onClick = { vm.store.showTranslation = !vm.store.showTranslation }) {
-                    MoreSheetSwitchRow(Icons.Rounded.Translate, stringResource(R.string.player_lyric_translation), vm.store.showTranslation) { vm.store.showTranslation = it }
-                }
-                MoreSheetCard(SegmentPosition.Middle, onClick = { vm.store.showRomaji = !vm.store.showRomaji }) {
-                    MoreSheetSwitchRow(Icons.Rounded.TextFields, stringResource(R.string.player_lyric_romaji), vm.store.showRomaji) { vm.store.showRomaji = it }
-                }
-                MoreSheetCard(SegmentPosition.Middle, onClick = { vm.store.karaokeHighlight = !vm.store.karaokeHighlight }) {
-                    MoreSheetSwitchRow(Icons.Rounded.Highlight, stringResource(R.string.player_lyric_karaoke), vm.store.karaokeHighlight) { vm.store.karaokeHighlight = it }
-                }
-                MoreSheetCard(SegmentPosition.Middle, onClick = { vm.store.lyricDistanceBlur = !vm.store.lyricDistanceBlur }) {
-                    // 本轮（0124）第 17 项：歌词模糊开关——关时只关距离
-                    // 模糊，淡化与动画不受影响（接线在 LyricsView）。
-                    MoreSheetSwitchRow(Icons.Rounded.BlurOn, stringResource(R.string.player_lyric_blur), vm.store.lyricDistanceBlur) { vm.store.lyricDistanceBlur = it }
-                }
-                MoreSheetCard(SegmentPosition.Last) {
-                    // 本轮（0126）第 5 项：调时差（逐字时序）保持独立
-                    // 整行，不进两列网格；第 7 项：行高由 56dp 统一
-                    // 到面板/「我的」页的行高标准 64dp。
-                    Row(
-                        Modifier.fillMaxWidth().height(64.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(24.dp))
-                        Text(stringResource(R.string.player_lyric_timing), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Text(
-                            formatTimingOffset(vm.store.lyricTimingOffsetMs),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Slider(
-                        value = vm.store.lyricTimingOffsetMs.toFloat(),
-                        onValueChange = { vm.store.lyricTimingOffsetMs = ((it / 50f).roundToInt() * 50).coerceIn(-500, 500) },
-                        valueRange = -500f..500f,
-                        steps = 19,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        stringResource(R.string.player_lyric_timing_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
-                    )
-                }
-            }
-            // 本轮（0126）第 4 项：喜欢按钮与底栏已整体移除（0124
-            // 时底栏只剩喜欢一颗）；面板到歌词设定组结束。
+        MoreSheetPanelContent(song, vm, castActive, onPlayNext, onCast)
         }
+    }
+}
+
+/** 「更多」面板停靠宽（本轮 0130 第 6 条）：Pad 右下停靠面板的列宽。 */
+internal const val MoreSheetDockedWidthDp = 420
+
+/**
+ * 「更多」面板内容（本轮 0130 第 6 条从 MoreSheet 抽出共用）：拖柄 +
+ * 头部（封面 + 歌名 + 源图标/歌手·专辑·时长）+ 操作组 + 歌词设定组。
+ * 手机版装在 ModalBottomSheet 的玻璃 Box 里，Pad 版装在右下停靠
+ * 面板的同款玻璃 Box 里，内容与行为只有一份。
+ */
+@Composable
+private fun MoreSheetPanelContent(
+    song: Song,
+    vm: AppViewModel,
+    castActive: Boolean,
+    onPlayNext: () -> Unit,
+    onCast: () -> Unit,
+) {
+    Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
+        // 本轮（0126）第 6 项：封面的上边距与左边距对齐——左边距是
+        // 本列的 24dp 横向 padding；上边距 = 拖柄区 16（上）+ 4
+        // （柄高）+ 4（下）= 24dp，两边相等，封面在角上视觉平衡。
+        Box(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp)))
+        }
+        // 第 6 项：右侧信息列顶端与封面顶端对齐（原为居中对齐，
+        // 两行文字会比封面顶低一截）。
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AsyncImage(song.picUrl, song.name, Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
+            Column(Modifier.weight(1f)) {
+                Text(song.name, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.name), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // 0.1.17 第 6 项：时长放歌手名后面（“歌手名 · 时长”）。
+                // 本轮（0128）第 4 条：行首源图标改回 SourceIcon 的
+                // 默认品牌色（不再 tint 成文字灰）；文本改「歌手 ·
+                // 专辑 · 时长」——专辑取 Song.albumName（源端真实
+                // 字段），为空时整段省略；发行日期自本行移除（旧
+                // 0126 第 8 条并入的 publishTime 段就此退出头部）。
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SourceIcon(song.source, size = 16)
+                    Text(
+                        listOf(
+                            song.artistText,
+                            song.albumName,
+                            if (song.durationMs > 0) formatDuration(song.durationMs) else "",
+                        ).filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.artistText),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        // 本轮（0124）第 4 项：分组改套「我的」页的组件家族——
+        // TokiSettingsCard 分段卡（First/Middle/Last + 4dp 细缝）
+        // + 64dp 图标行（与设置页行同规格）；容器底色仍用半透明
+        // surfaceContainer 压在主题色玻璃上，保留磨砂透出感。
+        // 操作组：本轮（0126）第 4 项——动作按钮改两列网格
+        // （一张 Single 卡内两格 + 中间细分隔线），不再单列两行；
+        // 格高与单列行同为 64dp（第 7 项行高标准）。喜欢按钮已
+        // 按第 4 项整体移除（底栏随之取消），喜欢走播放器主
+        // 界面的星标按钮。
+        Spacer(Modifier.height(12.dp))
+        MoreSheetCard(SegmentPosition.Single) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                MoreSheetActionCell(
+                    if (castActive) Icons.Rounded.Cast else Icons.Outlined.Cast, stringResource(R.string.player_cast), onCast,
+                    Modifier.weight(1f),
+                )
+                Box(
+                    Modifier.width(1.dp).height(32.dp)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)),
+                )
+                MoreSheetActionCell(
+                    Icons.Rounded.PlaylistAdd, stringResource(R.string.player_play_next), onPlayNext,
+                    Modifier.weight(1f).padding(start = 16.dp),
+                )
+            }
+        }
+        // 歌词设定组：翻译 / 罗马音 / 逐字高亮 / 歌词模糊四个开关
+        // + 逐字时序（行 + 滑杆 + 说明同属末项）。与设置里的歌词
+        // 开关同一批 store 值，改完立即生效。
+        Spacer(Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            MoreSheetCard(SegmentPosition.First, onClick = { vm.store.showTranslation = !vm.store.showTranslation }) {
+                MoreSheetSwitchRow(Icons.Rounded.Translate, stringResource(R.string.player_lyric_translation), vm.store.showTranslation) { vm.store.showTranslation = it }
+            }
+            MoreSheetCard(SegmentPosition.Middle, onClick = { vm.store.showRomaji = !vm.store.showRomaji }) {
+                MoreSheetSwitchRow(Icons.Rounded.TextFields, stringResource(R.string.player_lyric_romaji), vm.store.showRomaji) { vm.store.showRomaji = it }
+            }
+            MoreSheetCard(SegmentPosition.Middle, onClick = { vm.store.karaokeHighlight = !vm.store.karaokeHighlight }) {
+                MoreSheetSwitchRow(Icons.Rounded.Highlight, stringResource(R.string.player_lyric_karaoke), vm.store.karaokeHighlight) { vm.store.karaokeHighlight = it }
+            }
+            MoreSheetCard(SegmentPosition.Middle, onClick = { vm.store.lyricDistanceBlur = !vm.store.lyricDistanceBlur }) {
+                // 本轮（0124）第 17 项：歌词模糊开关——关时只关距离
+                // 模糊，淡化与动画不受影响（接线在 LyricsView）。
+                MoreSheetSwitchRow(Icons.Rounded.BlurOn, stringResource(R.string.player_lyric_blur), vm.store.lyricDistanceBlur) { vm.store.lyricDistanceBlur = it }
+            }
+            MoreSheetCard(SegmentPosition.Last) {
+                // 本轮（0126）第 5 项：调时差（逐字时序）保持独立
+                // 整行，不进两列网格；第 7 项：行高由 56dp 统一
+                // 到面板/「我的」页的行高标准 64dp。
+                Row(
+                    Modifier.fillMaxWidth().height(64.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(24.dp))
+                    Text(stringResource(R.string.player_lyric_timing), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text(
+                        formatTimingOffset(vm.store.lyricTimingOffsetMs),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Slider(
+                    value = vm.store.lyricTimingOffsetMs.toFloat(),
+                    onValueChange = { vm.store.lyricTimingOffsetMs = ((it / 50f).roundToInt() * 50).coerceIn(-500, 500) },
+                    valueRange = -500f..500f,
+                    steps = 19,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    stringResource(R.string.player_lyric_timing_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+                )
+            }
+        }
+        // 本轮（0126）第 4 项：喜欢按钮与底栏已整体移除（0124
+        // 时底栏只剩喜欢一颗）；面板到歌词设定组结束。
+    }
+}
+
+/**
+ * 「更多」面板 Pad 停靠形态（本轮 0130 第 6 条）：播放器面板内全幅
+ * 覆盖——半透明 scrim（点按关闭）+ 右下停靠的玻璃面板（宽 420dp、
+ * 距右/底 24dp、四角 28dp 圆角、与手机版同款 moreSheetGlassVeil
+ * 玻璃）。进出走 slide + fade（motionScheme 同全应用口径）；scrim /
+ * 返回键关闭先播退出动画再卸载（内部 closing 延迟），动作钮触发的
+ * 关闭由调用方即时卸载（与手机版先关面板再执行的口径一致）。应用内
+ * 渲染的好处：玻璃采样走窗口内 haze，比手机版的 Dialog 跨窗采样更稳。
+ */
+@Composable
+private fun MoreSheetDocked(
+    song: Song,
+    vm: AppViewModel,
+    hazeState: HazeState,
+    coverColors: CoverColors,
+    castActive: Boolean,
+    onPlayNext: () -> Unit,
+    onCast: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.motionScheme
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    val dismissAnimated: () -> Unit = {
+        if (!closing) {
+            closing = true
+            visible = false
+            scope.launch {
+                delay(280)
+                onDismiss()
+            }
+        }
+    }
+    BackHandler { dismissAnimated() }
+    Box(Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(scheme.defaultEffectsSpec()),
+            exit = fadeOut(scheme.defaultEffectsSpec()),
+        ) {
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { dismissAnimated() },
+            )
+        }
+        AnimatedVisibility(
+            visible = visible,
+            enter = slideInVertically(scheme.defaultSpatialSpec()) { it } + fadeIn(scheme.defaultEffectsSpec()),
+            exit = slideOutVertically(scheme.defaultSpatialSpec()) { it } + fadeOut(scheme.defaultEffectsSpec()),
+            modifier = Modifier.align(Alignment.BottomEnd),
+        ) {
+            Box(
+                Modifier.padding(end = 24.dp, bottom = 24.dp).navigationBarsPadding()
+                    .width(MoreSheetDockedWidthDp.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .tokiContentGlassMiniPlayer(
+                        hazeState,
+                        moreSheetGlassVeil(coverColors.top, coverColors.bottom, lightMode = !LocalDarkTheme.current),
+                    ),
+            ) {
+                MoreSheetPanelContent(song, vm, castActive, onPlayNext, onCast)
+            }
         }
     }
 }

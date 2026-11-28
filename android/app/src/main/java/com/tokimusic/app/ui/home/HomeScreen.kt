@@ -130,6 +130,9 @@ fun HomeScreen(
     // under the top bar ("主页" / "推荐歌单" / "推荐新歌"); TokiMusicApp swaps
     // the floating title chip to match.
     onSectionTitle: (String) -> Unit = {},
+    // 本轮（0130）第 2 条：Pad 时推荐块改固定卡宽（四块一排全放下
+    // 的尺寸），不再随权重撑满行宽。
+    pad: Boolean = false,
 ) {
     val home by vm.home.collectAsState()
     val neteaseEnabled by vm.neteaseEnabled.collectAsState()
@@ -316,8 +319,19 @@ fun HomeScreen(
         }
         if (visibleBlocks.isNotEmpty()) {
             item {
+                // 本轮（0130）第 2 条：Pad 下卡宽固定为「网易云 + QQ
+                // 四块一排全放下」的尺寸——内容宽（屏宽 − 48 页边距）
+                // 减 3 个 16dp 间距后四等分；块数不足时尺寸不变、左
+                // 对齐、右侧留空，不再被 weight 撑大。手机仍 2 列权重格。
+                val recommendContentWidthDp = LocalConfiguration.current.screenWidthDp - 48
                 ReorderableBlockGrid(
                     keys = visibleBlocks,
+                    columns = if (pad) PAD_RECOMMEND_COLUMNS else 2,
+                    fixedCellWidth = if (pad) {
+                        recommendCardWidthDp(recommendContentWidthDp.toFloat(), PAD_RECOMMEND_COLUMNS).dp
+                    } else {
+                        null
+                    },
                     onOrderCommitted = { newVisibleOrder ->
                         val merged = HomeBlockOrder.mergeVisible(blockOrder, newVisibleOrder)
                         blockOrder = merged
@@ -910,6 +924,23 @@ internal fun interleavePlaylists(first: List<Playlist>, second: List<Playlist>):
 }
 
 /**
+ * 本轮（0130）第 2 条：Pad 下推荐块一排的列数——网易云 2 块 + QQ
+ * 2 块共四块一排放下，卡宽按这个列数定死（见 [recommendCardWidthDp]）。
+ */
+internal const val PAD_RECOMMEND_COLUMNS = 4
+
+/**
+ * 本轮（0130）第 2 条：推荐卡定宽（纯函数，JVM 单测覆盖）——内容宽
+ * 减去列间间距后按列数等分。Pad 传 4 列（四块全放下时的单卡宽），
+ * 块数不足时卡宽不变；手机 2 列权重格不走这个函数（仅作口径对照：
+ * 400dp 屏 2 列 = 168dp、4 列 = 76dp——手机 4 列太小，所以手机不改）。
+ */
+internal fun recommendCardWidthDp(contentWidthDp: Float, columns: Int, spacingDp: Float = 16f): Float {
+    if (columns <= 0) return contentWidthDp
+    return (contentWidthDp - (columns - 1) * spacingDp) / columns
+}
+
+/**
  * 主页推荐块可重排网格（本轮 0124 第 23 项）：两列排布，长按任意块
  * 拾起（放大 + 阴影 + 跟手位移），拖过相邻块中心即换位，松手落位
  * 并回调提交顺序（父级持久化）。普通点按/块内滚动不受影响（长按
@@ -925,6 +956,11 @@ internal fun interleavePlaylists(first: List<Playlist>, second: List<Playlist>):
 private fun ReorderableBlockGrid(
     keys: List<String>,
     onOrderCommitted: (List<String>) -> Unit,
+    // 本轮（0130）第 2 条：列数与格宽参数化——手机 2 列 + weight 撑满
+    // （原行为）；Pad 4 列 + fixedCellWidth 定宽左对齐。拖拽槽位数学
+    // 按 columns 泛化，columns = 2 时与原写死 2 列逐值一致。
+    columns: Int = 2,
+    fixedCellWidth: androidx.compose.ui.unit.Dp? = null,
     cellContent: @Composable (String) -> Unit,
 ) {
     var order by remember { mutableStateOf(keys) }
@@ -943,18 +979,18 @@ private fun ReorderableBlockGrid(
     }
     // 槽位左上角坐标（统一格尺寸推算，与拖动步进同口径）。
     fun slotOffset(index: Int, stepX: Float, stepY: Float) =
-        androidx.compose.ui.geometry.Offset((index % 2) * stepX, (index / 2) * stepY)
+        androidx.compose.ui.geometry.Offset((index % columns) * stepX, (index / columns) * stepY)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        for (rowKeys in order.chunked(2)) {
+        for (rowKeys in order.chunked(columns)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 for (key in rowKeys) {
                     val isDragging = draggingKey == key
                     val shift = shiftFor(key)
                     Box(
-                        Modifier.weight(1f)
+                        (if (fixedCellWidth != null) Modifier.width(fixedCellWidth) else Modifier.weight(1f))
                             .onSizeChanged { if (it.width > 0) cellSize = it }
                             .zIndex(if (isDragging) 1f else 0f)
                             .graphicsLayer {
@@ -991,14 +1027,14 @@ private fun ReorderableBlockGrid(
                                         if (cellSize != androidx.compose.ui.unit.IntSize.Zero) {
                                             val idx = order.indexOf(key)
                                             if (idx >= 0) {
-                                                val col = idx % 2
-                                                val row = idx / 2
+                                                val col = idx % columns
+                                                val row = idx / columns
                                                 val stepX = cellSize.width + spacingPx
                                                 val stepY = cellSize.height + spacingPx
-                                                val targetCol = (col + (dragOffset.x / stepX).roundToInt()).coerceIn(0, 1)
+                                                val targetCol = (col + (dragOffset.x / stepX).roundToInt()).coerceIn(0, columns - 1)
                                                 val targetRow = (row + (dragOffset.y / stepY).roundToInt())
-                                                    .coerceIn(0, (order.size - 1) / 2)
-                                                val target = (targetRow * 2 + targetCol).coerceAtMost(order.size - 1)
+                                                    .coerceIn(0, (order.size - 1) / columns)
+                                                val target = (targetRow * columns + targetCol).coerceAtMost(order.size - 1)
                                                 if (target != idx) {
                                                     val oldOrder = order
                                                     val newOrder = HomeBlockOrder.move(order, idx, target)
@@ -1038,7 +1074,7 @@ private fun ReorderableBlockGrid(
                         cellContent(key)
                     }
                 }
-                if (rowKeys.size == 1) Spacer(Modifier.weight(1f))
+                if (rowKeys.size < columns) Spacer(Modifier.weight(1f))
             }
         }
     }
