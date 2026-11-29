@@ -107,6 +107,19 @@ import com.tokimusic.app.R
  * 原生 Typeface，没有既保 Inter 拉丁又保苹方汉字的族内排法，
  * 且节标题等大字号下合成粗体读感即为粗体（用户截图的「推荐
  * 新歌」标题未被报），本轮不动，如实记录。
+ *
+ * 本轮（0132）第 7 + 11 条（续上段）：① 第 7 条把上段留下的主题
+ * 文案也收口——共享文本组件 TokiText（ui/components）成为全仓
+ * Text 的唯一入口：未显式指定字体时按 textFontKind 路由到包内
+ * CJK 族（汉字→苹方 Bold、假名→JP Bold、谚文→KR Bold），主题
+ * 文案再无「Inter 原生 Typeface + 系统回退汉字」路径；系统渲
+ * 染的表面（Toast、系统弹窗）不在 App 控制内，见 NOTES。
+ * ② 第 11 条（用户 21:38 全局口径）推翻 0131 的「中文整段苹方
+ * 含其拉丁字形」：数字与标点/符号在任何语言里都走 Inter（见
+ * interPreferredCodePoint 的实测覆盖表），文字段仍走语言字体；
+ * TokiText 内部按 segmentTextRuns 分段加 SpanStyle 实现，调用
+ * 处无感。Inter 真没有的字形（全角/CJK 标点等）留在语言段由
+ * 包内 CJK 字体渲染，不落系统字体。
  */
 /** CJK 回退链顺序（0.1.21 改回苹方第一，可单测）：苹方 → JP → KR。
  * 0.1.19 曾把 JP 子集排第一让日文假名默认走 JP，但子集不含一般汉字、
@@ -238,3 +251,162 @@ val InterFamily: FontFamily = FontFamily(
         // 任意字重请求都落到它，全局粗体）。
         cjkBoldFonts(),
 )
+
+/**
+ * 本轮（0132）第 11 条（用户 21:38 全局口径，覆盖 0131 的「中文整段
+ * 苹方含其拉丁字形」）：所有语言的文本里，**数字与标点/符号一律走
+ * Inter**，文字（汉字/假名/谚文/拉丁字母）走对应语言字体。判定表
+ * [interPreferredCodePoint] 不是拍脑袋定的：用 fontTools 读包内
+ * res/font/inter.ttf 的真实 cmap（2,849 码位），取其中 Unicode
+ * 类别为数字/标点/符号（N/P/S）且 < U+3000 的覆盖区间（排除希腊
+ * 区、修饰字母、带圈字符等无关段）机器生成——Inter 有的才走
+ * Inter；Inter 没有的字形（全角标点 U+FF01–FF5E、CJK 标点
+ * U+3001–300F、・U+30FB、ーU+30FC、♪U+266A、全角数字等，
+ * 实测全不在 cmap 内）留在语言段里由包内 CJK 字体渲染，绝不落
+ * 系统字体。接入点是共享文本组件 TokiText（第 7 条）：它按
+ * [segmentTextRuns] 给 Inter 段加 InterFamily 的 SpanStyle，
+ * 底字体仍是语言字体族——不是逐页补丁。
+ */
+fun interPreferredCodePoint(cp: Int): Boolean = when (cp) {
+    in 0x0021..0x0040 -> true
+    in 0x005B..0x0060 -> true
+    in 0x007B..0x007E -> true
+    in 0x00A1..0x00A9 -> true
+    in 0x00AB..0x00AC -> true
+    in 0x00AE..0x00B4 -> true
+    in 0x00B6..0x00B9 -> true
+    in 0x00BB..0x00BF -> true
+    0x00D7 -> true
+    0x00F7 -> true
+    0x0E3F -> true
+    in 0x2010..0x2027 -> true
+    in 0x2030..0x2055 -> true
+    0x2057 -> true
+    0x2070 -> true
+    in 0x2074..0x207E -> true
+    in 0x2080..0x208E -> true
+    in 0x20A0..0x20AF -> true
+    in 0x20B1..0x20B5 -> true
+    in 0x20B8..0x20BA -> true
+    in 0x20BC..0x20BF -> true
+    in 0x2100..0x2101 -> true
+    0x2103 -> true
+    in 0x2105..0x2106 -> true
+    0x2109 -> true
+    in 0x2116..0x2117 -> true
+    in 0x211E..0x2122 -> true
+    0x212E -> true
+    0x213B -> true
+    0x214D -> true
+    in 0x2150..0x217F -> true
+    in 0x2185..0x2186 -> true
+    0x2189 -> true
+    in 0x2190..0x2199 -> true
+    in 0x21A9..0x21AA -> true
+    in 0x21B0..0x21B1 -> true
+    in 0x21B3..0x21B5 -> true
+    in 0x21BA..0x21BB -> true
+    0x21D0 -> true
+    0x21D2 -> true
+    0x21D4 -> true
+    in 0x21DE..0x21DF -> true
+    in 0x21E4..0x21E5 -> true
+    0x21E7 -> true
+    0x21EA -> true
+    0x2202 -> true
+    in 0x2205..0x2206 -> true
+    0x220F -> true
+    in 0x2211..0x2212 -> true
+    0x221A -> true
+    0x221E -> true
+    0x222B -> true
+    0x2236 -> true
+    0x2248 -> true
+    0x2260 -> true
+    in 0x2264..0x2265 -> true
+    in 0x2295..0x2298 -> true
+    in 0x2303..0x2305 -> true
+    0x2318 -> true
+    in 0x2325..0x2327 -> true
+    0x232B -> true
+    0x2380 -> true
+    0x2387 -> true
+    0x238B -> true
+    in 0x23CE..0x23CF -> true
+    in 0x25A0..0x25A2 -> true
+    0x25AA -> true
+    in 0x25B2..0x25B3 -> true
+    in 0x25B6..0x25B7 -> true
+    in 0x25BA..0x25BD -> true
+    in 0x25C0..0x25C1 -> true
+    in 0x25C4..0x25C7 -> true
+    in 0x25CA..0x25CB -> true
+    0x25CF -> true
+    0x25E6 -> true
+    0x25EF -> true
+    0x2600 -> true
+    in 0x2605..0x2606 -> true
+    0x263C -> true
+    0x2661 -> true
+    0x2665 -> true
+    0x26A0 -> true
+    0x2713 -> true
+    0x2717 -> true
+    0x2756 -> true
+    0x2764 -> true
+    in 0x2780..0x2788 -> true
+    0x27EF -> true
+    in 0x27F5..0x27FA -> true
+    0x2913 -> true
+    0x2A38 -> true
+    0x2B06 -> true
+    in 0x2B12..0x2B13 -> true
+    0x2B1C -> true
+    0x2B24 -> true
+    0x2E18 -> true
+    else -> false
+}
+
+/** 文本分段（本轮 0132 第 11 条，纯函数可单测）：[start, end) 是
+ * UTF-16 下标区间，[inter] = 该段走 Inter（数字/标点/符号且 Inter
+ * 有字形），否则走语言字体。相邻同类段已合并；空文本返回空列表。 */
+data class TextRun(val start: Int, val end: Int, val inter: Boolean)
+
+fun segmentTextRuns(text: String): List<TextRun> {
+    if (text.isEmpty()) return emptyList()
+    val runs = ArrayList<TextRun>()
+    var i = 0
+    var runStart = 0
+    var runInter = interPreferredCodePoint(Character.codePointAt(text, 0))
+    while (i < text.length) {
+        val cp = Character.codePointAt(text, i)
+        val inter = interPreferredCodePoint(cp)
+        if (inter != runInter) {
+            runs.add(TextRun(runStart, i, runInter))
+            runStart = i
+            runInter = inter
+        }
+        i += Character.charCount(cp)
+    }
+    runs.add(TextRun(runStart, text.length, runInter))
+    return runs
+}
+
+/** 给已有 AnnotatedString 的数字/标点段叠 Inter 字体 span（本轮
+ * 0132 第 11 条）：原有 span（字重/颜色/注解）保留，新增 span 只
+ * 覆盖 fontFamily。无 Inter 段时原样返回。TokiText 与 SongRow 的
+ * ClickableText 副标题共用。 */
+fun androidx.compose.ui.text.AnnotatedString.withInterRuns(): androidx.compose.ui.text.AnnotatedString {
+    val runs = segmentTextRuns(text)
+    if (runs.none { it.inter }) return this
+    val builder = androidx.compose.ui.text.AnnotatedString.Builder(this)
+    for (run in runs) {
+        if (run.inter) {
+            builder.addStyle(
+                androidx.compose.ui.text.SpanStyle(fontFamily = InterFamily),
+                run.start, run.end,
+            )
+        }
+    }
+    return builder.toAnnotatedString()
+}

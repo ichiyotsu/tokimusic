@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.tokimusic.app.ui.components.TokiText
 
 /**
  * 本轮（0124）第 18 项：「Toki 账号」二级页（从「我的」进入，返回回
@@ -89,22 +90,22 @@ private fun TokiAccountPage(vm: AppViewModel) {
         // Google 绑定卡
         TokiSettingsCard(position = SegmentPosition.Single, horizontalMargin = 0.dp) {
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.account_google), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                TokiText(stringResource(R.string.account_google), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 when {
-                    !GoogleConfig.isConfigured -> Text(
+                    !GoogleConfig.isConfigured -> TokiText(
                         stringResource(R.string.account_not_configured),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     profile == null -> {
                         if (unavailableReason != null) {
-                            Text(
+                            TokiText(
                                 stringResource(R.string.account_google_unavailable, unavailableReason!!),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Text(
+                        TokiText(
                             stringResource(R.string.account_bind_desc),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -124,16 +125,16 @@ private fun TokiAccountPage(vm: AppViewModel) {
                             },
                             enabled = !signingIn && activity != null,
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text(if (signingIn) stringResource(R.string.account_binding) else stringResource(R.string.account_bind_google)) }
+                        ) { TokiText(if (signingIn) stringResource(R.string.account_binding) else stringResource(R.string.account_bind_google)) }
                     }
                     else -> {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Avatar(profile!!.avatarUrl, 48)
                             Column(Modifier.weight(1f)) {
-                                Text(profile!!.name.ifBlank { profile!!.email }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                                Text(profile!!.email, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                TokiText(profile!!.name.ifBlank { profile!!.email }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                TokiText(profile!!.email, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            TextButton(onClick = { showUnbind = true }) { Text(stringResource(R.string.account_unbind)) }
+                            TextButton(onClick = { showUnbind = true }) { TokiText(stringResource(R.string.account_unbind)) }
                         }
                     }
                 }
@@ -142,15 +143,15 @@ private fun TokiAccountPage(vm: AppViewModel) {
         // Drive 同步卡
         TokiSettingsCard(position = SegmentPosition.Single, horizontalMargin = 0.dp) {
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.account_drive_sync), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                TokiText(stringResource(R.string.account_drive_sync), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 when {
-                    profile == null -> Text(
+                    profile == null -> TokiText(
                         stringResource(R.string.account_bind_first),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     !driveGranted -> {
-                        Text(
+                        TokiText(
                             stringResource(R.string.account_drive_scope_note),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -162,14 +163,14 @@ private fun TokiAccountPage(vm: AppViewModel) {
                             },
                             enabled = activity != null,
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text(stringResource(R.string.account_authorize_drive)) }
+                        ) { TokiText(stringResource(R.string.account_authorize_drive)) }
                     }
                     else -> {
-                        Text(
+                        TokiText(
                             stringResource(R.string.account_status, syncStatus.ifBlank { stringResource(R.string.account_not_synced_yet) }),
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        Text(
+                        TokiText(
                             stringResource(R.string.account_last_sync, if (lastSyncAt > 0) {
                                 SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(lastSyncAt))
                             } else {
@@ -181,14 +182,14 @@ private fun TokiAccountPage(vm: AppViewModel) {
                         Button(
                             onClick = { vm.syncNowAsync(manual = true) },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text(stringResource(R.string.account_sync_now)) }
+                        ) { TokiText(stringResource(R.string.account_sync_now)) }
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.account_auto_sync), style = MaterialTheme.typography.bodyLarge)
-                                Text(
+                                TokiText(stringResource(R.string.account_auto_sync), style = MaterialTheme.typography.bodyLarge)
+                                TokiText(
                                     stringResource(R.string.account_auto_sync_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -200,7 +201,7 @@ private fun TokiAccountPage(vm: AppViewModel) {
                 }
             }
         }
-        Text(
+        TokiText(
             stringResource(R.string.account_sync_data_note),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -59,10 +59,10 @@ fun TokiDialog(
                     modifier = Modifier.size(28.dp),
                 )
                 Spacer(Modifier.height(16.dp))
-                Text(title, style = MaterialTheme.typography.titleLarge)
+                TokiText(title, style = MaterialTheme.typography.titleLarge)
                 if (subtitle != null) {
                     Spacer(Modifier.height(4.dp))
-                    Text(
+                    TokiText(
                         subtitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -76,11 +76,11 @@ fun TokiDialog(
                     horizontalArrangement = Arrangement.End,
                 ) {
                     if (dismissText != null) {
-                        TextButton(onClick = onDismiss) { Text(dismissText) }
+                        TextButton(onClick = onDismiss) { TokiText(dismissText) }
                     }
                     if (confirmText != null && onConfirm != null) {
                         TextButton(onClick = onConfirm, enabled = confirmEnabled) {
-                            Text(
+                            TokiText(
                                 confirmText,
                                 color = if (confirmDestructive) {
                                     MaterialTheme.colorScheme.error

@@ -29,6 +29,7 @@ import com.tokimusic.app.ui.components.TokiSheetContainer
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.R
 import kotlinx.coroutines.launch
+import com.tokimusic.app.ui.components.TokiText
 
 /** 第三轮第 15 项：新版本提醒（用户决定：提醒 + 弹窗，不自动下载）。
  * 正文是 Release 说明。0.1.21 之前截断到 400 字——0.1.21 的说明有
@@ -71,28 +72,28 @@ fun UpdateDialog(
         // 本轮第 3 条：beta/alpha 版本同样是正常更新，但标题明示
         // 「发现测试版本」；正式版维持「发现新版本」。
         val testVersion = isTestVersion(release.version)
-        Text(
+        TokiText(
             if (testVersion) stringResource(R.string.update_found_test, release.version) else stringResource(R.string.update_found_new, release.version),
             style = MaterialTheme.typography.headlineSmall,
         )
-        Text(
+        TokiText(
             stringResource(R.string.update_version_arrow, currentVersion, if (testVersion) stringResource(R.string.update_kind_test) else stringResource(R.string.update_kind_new), release.version),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         // 更新说明全文：限高 280dp，超出滚动看全（不再截断）。
         Box(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
-            Text(release.notes, style = MaterialTheme.typography.bodyMedium)
+            TokiText(release.notes, style = MaterialTheme.typography.bodyMedium)
         }
         release.apkSizeBytes?.let {
-            Text(
+            TokiText(
                 stringResource(R.string.update_package_size, AppOptimizer.formatBytes(it)),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (downloadError) {
-            Text(
+            TokiText(
                 stringResource(R.string.update_download_failed),
                 Modifier.padding(top = 8.dp),
                 style = MaterialTheme.typography.bodyMedium,
@@ -117,7 +118,7 @@ fun UpdateDialog(
                     } else {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
-                    Text(
+                    TokiText(
                         downloadProgressText(downloadedBytes, totalBytes),
                         Modifier.padding(top = 8.dp),
                         style = MaterialTheme.typography.bodyMedium,
@@ -129,11 +130,11 @@ fun UpdateDialog(
                     onClick = onConfirm,
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                 ) {
-                    Text(stringResource(R.string.update_now))
+                    TokiText(stringResource(R.string.update_now))
                 }
             }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                Text(stringResource(R.string.update_later))
+                TokiText(stringResource(R.string.update_later))
             }
         }
     }

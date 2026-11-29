@@ -66,17 +66,19 @@ fun SongActionsSheet(
     onToggleLike: () -> Unit,
     onAddToPlaylist: (Playlist) -> Unit,
     onRemoveFromPlaylist: () -> Unit,
+    // 本轮（0132）第 12 条 (2)：Pad 上经 TokiSheetContainer 停靠居右。
+    docked: Boolean = false,
 ) {
     val song = context.song
     var step by remember(song.id) { mutableStateOf(SongActionsStep.Actions) }
-    TokiSheetContainer(onDismiss = onDismiss) {
+    TokiSheetContainer(onDismiss = onDismiss, docked = docked) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(song.picUrl, song.name, Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(song.name, style = MaterialTheme.typography.titleMedium, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TokiText(song.name, style = MaterialTheme.typography.titleMedium, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(song.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val actionArtistLine = song.artists.joinToString(" / ") { it.name }
-                Text(
+                TokiText(
                     actionArtistLine,
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(actionArtistLine),
@@ -111,7 +113,7 @@ fun SongActionsSheet(
             SongActionsStep.Add -> {
                 SongActionsSubHeader(title = stringResource(R.string.sheet_add_to_playlist), onBack = { step = SongActionsStep.Actions })
                 if (myPlaylists.isEmpty()) {
-                    Text(
+                    TokiText(
                         stringResource(R.string.sheet_no_created_playlists),
                         Modifier.padding(vertical = 16.dp),
                         style = MaterialTheme.typography.bodyMedium,
@@ -126,8 +128,8 @@ fun SongActionsSheet(
                             AsyncImage(pl.coverUrl, pl.name, Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(pl.name, style = MaterialTheme.typography.titleMedium, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(pl.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(stringResource(R.string.common_song_count, pl.trackCount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                TokiText(pl.name, style = MaterialTheme.typography.titleMedium, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(pl.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                TokiText(stringResource(R.string.common_song_count, pl.trackCount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -155,7 +157,7 @@ private fun SongActionButton(label: String, icon: ImageVector, tint: androidx.co
             Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(28.dp))
         }
         Spacer(Modifier.height(8.dp))
-        Text(label, style = MaterialTheme.typography.bodySmall)
+        TokiText(label, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -165,14 +167,14 @@ private fun SongActionsSubHeader(title: String, onBack: () -> Unit) {
         IconButton(onClick = onBack, Modifier.size(40.dp)) {
             Icon(Icons.Rounded.ChevronLeft, contentDescription = stringResource(R.string.common_back))
         }
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        TokiText(title, style = MaterialTheme.typography.titleMedium)
     }
 }
 
 @Composable
 private fun SongInfoRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.width(64.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        TokiText(label, Modifier.width(64.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TokiText(value, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.Search
@@ -93,6 +95,10 @@ import com.tokimusic.app.ui.stats.ListeningStatsScreen
 import com.tokimusic.app.ui.stats.NeteaseReportScreen
 import com.tokimusic.app.ui.player.MiniPlayer
 import com.tokimusic.app.ui.player.MiniPlayerPro
+import com.tokimusic.app.ui.player.MoreSheet
+import com.tokimusic.app.player.rememberCastActive
+import com.tokimusic.app.player.showCastChooser
+import androidx.fragment.app.FragmentActivity
 import com.tokimusic.app.ui.player.PlayerScreen
 import com.tokimusic.app.ui.playlists.PlaylistDetailScreen
 import com.tokimusic.app.ui.settings.SettingsOverlay
@@ -123,6 +129,13 @@ import kotlinx.coroutines.delay
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+
+/**
+ * 本轮（0132）第 3 条：歌单详情的进入来源——决定 Pad 三栏的 2 号
+ * 栏内容。Home = 主页歌单单列列表；Library = 音乐等级块 + 六个
+ * 分区入口；Other（搜索等）= 无主栏，Pad 普通 4:6。
+ */
+enum class PlaylistOrigin { Home, Library, Other }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -198,6 +211,18 @@ fun TokiMusicApp(
     ) {
         var dest by remember { mutableStateOf(Dest.Home) }
         var playlistId by remember { mutableStateOf<Long?>(null) }
+        // 本轮（0132）第 3 条：歌单详情的进入来源决定 Pad 三栏的
+        // 2 号栏内容（Home = 主页歌单列表；Library = 等级块 + 六个
+        // 入口；Other = 无主栏、普通 4:6）。每个 onOpenPlaylist 入口
+        // 都必须显式赋值，防串源。
+        var playlistOrigin by remember { mutableStateOf(PlaylistOrigin.Other) }
+        // 三栏 2 号栏收起状态：每个新歌单默认展开。
+        var masterPaneVisible by remember(playlistId) { mutableStateOf(true) }
+        // 本轮（0132）第 12 条：播放器「更多」页状态提升到根层渲染
+        // （Pad 居右面板的遮罩要盖满含状态栏的全屏——播放器页自身被
+        // 顶部 28dp 内边距 + 圆角裁切的面板 Box 包着，子层画不出去）。
+        var playerShowMore by rememberSaveable { mutableStateOf(false) }
+        val playerCastActive = rememberCastActive()
         val defaultPlaylistTitle = stringResource(R.string.app_playlist)
         var playlistTitle by remember { mutableStateOf(defaultPlaylistTitle) }
         // Round 3 item 12: artist + album detail pages (same level as
@@ -686,6 +711,9 @@ fun TokiMusicApp(
                                                     onOpenQqArtist = { qqArtistMid = it; showPlayer = false; artistFromPlayer = true },
                                                     // 本轮（0130）第 4/6 条：Pad 分栏 + 更多面板停靠。
                                                     pad = pad,
+                                                    // 本轮（0132）第 12 条：「更多」页提升到
+                                                    // 根层渲染（状态在根层），这里只发请求。
+                                                    onShowMore = { playerShowMore = true },
                                                 )
                                             }
                                         }
@@ -717,6 +745,8 @@ fun TokiMusicApp(
                                             onFollowAction = { artistFollowAction = it },
                                             // 本轮（0130）第 3 条：Pad 4:6 分栏。
                                             pad = pad,
+                                            // 本轮（0132）第 3 条 (a)：列表顶与收藏钮错开。
+                                            topPadding = topPadding,
                                         )
                                         // 0.1.15 第 2 项：QQ 歌手页（按 mid 路由）。
                                         (key as? String)?.startsWith("qqartist:") == true -> ArtistScreen(
@@ -730,19 +760,78 @@ fun TokiMusicApp(
                                             onOpenQqAlbum = { qqAlbumMid = it },
                                             onOpenQqArtist = { qqArtistMid = it; artistFromPlayer = false },
                                             pad = pad,
+                                            // 本轮（0132）第 3 条 (a)：列表顶与收藏钮错开。
+                                            topPadding = topPadding,
                                         )
-                                        (key as? String)?.startsWith("playlist:") == true -> PlaylistDetailScreen(
-                                            vm, (key as String).removePrefix("playlist:").toLong(), bottomPadding,
-                                            onTitle = { playlistTitle = it },
-                                            onHeaderVisible = { detailHeaderVisible = it },
-                                            onOpenArtist = { artistId = it },
-                                            // 0.1.15 第 2 项：QQ 歌单里歌曲的歌手按 mid 进 QQ 歌手页。
-                                            onOpenQqArtist = { qqArtistMid = it },
-                                            // 0.1.13 第 25 项：收藏态上报给顶栏右侧按钮。
-                                            onFavoriteAction = { playlistFavAction = it },
-                                            // 本轮（0130）第 3 条：Pad 4:6 分栏。
-                                            pad = pad,
-                                        )
+                                        // 本轮（0132）第 3 条：Pad 三栏主从——
+                                        // 来源为 Home/Library 时 2:3:5（2 号主栏
+                                        // + 详情 3:5），主栏收起后详情回 4:6；
+                                        // 来源为 Other 或手机时普通详情（Pad 4:6）。
+                                        (key as? String)?.startsWith("playlist:") == true -> {
+                                            val pid = (key as String).removePrefix("playlist:").toLong()
+                                            if (pad && playlistOrigin != PlaylistOrigin.Other) {
+                                                Row(Modifier.fillMaxSize()) {
+                                                    if (masterPaneVisible) {
+                                                        Box(Modifier.weight(2f).fillMaxHeight()) {
+                                                            when (playlistOrigin) {
+                                                                PlaylistOrigin.Home -> com.tokimusic.app.ui.home.HomeMasterPane(
+                                                                    vm, pid,
+                                                                    onOpenPlaylist = { playlistId = it },
+                                                                    modifier = Modifier.fillMaxSize().padding(top = topPadding),
+                                                                )
+                                                                else -> com.tokimusic.app.ui.library.LibraryMasterPane(
+                                                                    vm,
+                                                                    onOpenSection = { librarySection = it; playlistId = null },
+                                                                    onOpenSettings = { showSettings = true },
+                                                                    onOpenLevelDetail = { levelOpen = true; playlistId = null },
+                                                                    onOpenListeningStats = { statsOpen = true; playlistId = null },
+                                                                    onOpenNeteaseReport = { neteaseReportOpen = true; playlistId = null },
+                                                                    modifier = Modifier.fillMaxSize().padding(top = topPadding),
+                                                                )
+                                                            }
+                                                            Box(Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = topPadding)) {
+                                                                TokiGlassIconButton(Icons.Rounded.ChevronLeft, stringResource(R.string.artist_collapse), hazeState) { masterPaneVisible = false }
+                                                            }
+                                                        }
+                                                    }
+                                                    Box(Modifier.weight(8f).fillMaxHeight()) {
+                                                        PlaylistDetailScreen(
+                                                            vm, pid, bottomPadding,
+                                                            onTitle = { playlistTitle = it },
+                                                            onHeaderVisible = { detailHeaderVisible = it },
+                                                            onOpenArtist = { artistId = it },
+                                                            // 0.1.15 第 2 项：QQ 歌单里歌曲的歌手按 mid 进 QQ 歌手页。
+                                                            onOpenQqArtist = { qqArtistMid = it },
+                                                            // 0.1.13 第 25 项：收藏态上报给顶栏右侧按钮。
+                                                            onFavoriteAction = { playlistFavAction = it },
+                                                            pad = true,
+                                                            topPadding = topPadding,
+                                                            padInfoWeight = 3f,
+                                                            padListWeight = 5f,
+                                                            padInfoTopAction = if (!masterPaneVisible) {
+                                                                { TokiGlassIconButton(Icons.Rounded.ChevronRight, stringResource(R.string.artist_expand), hazeState) { masterPaneVisible = true } }
+                                                            } else {
+                                                                null
+                                                            },
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                PlaylistDetailScreen(
+                                                    vm, pid, bottomPadding,
+                                                    onTitle = { playlistTitle = it },
+                                                    onHeaderVisible = { detailHeaderVisible = it },
+                                                    onOpenArtist = { artistId = it },
+                                                    // 0.1.15 第 2 项：QQ 歌单里歌曲的歌手按 mid 进 QQ 歌手页。
+                                                    onOpenQqArtist = { qqArtistMid = it },
+                                                    // 0.1.13 第 25 项：收藏态上报给顶栏右侧按钮。
+                                                    onFavoriteAction = { playlistFavAction = it },
+                                                    // 本轮（0130）第 3 条：Pad 4:6 分栏。
+                                                    pad = pad,
+                                                    topPadding = topPadding,
+                                                )
+                                            }
+                                        }
                                         key == "stats" -> ListeningStatsScreen(
                                             vm, topPadding, bottomPadding,
                                             noteVisible = statsNoteVisible,
@@ -761,7 +850,7 @@ fun TokiMusicApp(
                                             vm, topPadding, bottomPadding,
                                             hazeState,
                                             onOpenLogin = { showSettings = true },
-                                            onOpenPlaylist = { playlistId = it },
+                                            onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Home },
                                             onOpenArtist = { artistId = it },
                                             // 0.1.15 第 2 项：QQ 新歌的歌手按 mid 进 QQ 歌手页。
                                             onOpenQqArtist = { qqArtistMid = it },
@@ -772,14 +861,14 @@ fun TokiMusicApp(
                                         // 0.1.20 第 11 项：搜索独立页（一级页）。
                                         key == Dest.Search -> com.tokimusic.app.ui.search.SearchPage(
                                             vm,
-                                            onOpenPlaylist = { playlistId = it },
+                                            onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Other },
                                             onOpenArtist = { artistId = it },
                                             onOpenQqArtist = { qqArtistMid = it },
                                         )
                                         else -> LibraryScreen(
                                             vm, topPadding, bottomPadding,
                                             onOpenSettings = { showSettings = true },
-                                            onOpenPlaylist = { playlistId = it },
+                                            onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Library },
                                             section = librarySection,
                                             onOpenSection = { librarySection = it },
                                             onCloseSection = { librarySection = null },
@@ -792,6 +881,8 @@ fun TokiMusicApp(
                                             onOpenQqArtist = { qqArtistMid = it },
                                             // 0.1.20 第 4 项：悬浮标题跟随资料库分区滚动。
                                             onSectionTitle = { libraryTitle = it },
+                                            // 本轮（0132）第 10 条：Pad 4:6 分栏。
+                                            pad = pad,
                                         )
                                     }
                                 }
@@ -855,7 +946,42 @@ fun TokiMusicApp(
                 fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec()),
             label = "miniPlayerPro",
         ) {
-            MiniPlayerPro(vm, coverColors = playerCoverColors, onClose = { showMiniPro = false })
+            MiniPlayerPro(vm, coverColors = playerCoverColors, onClose = { showMiniPro = false }, pad = pad, hazeState = hazeState)
+        }
+        // 本轮（0132）第 12 条：播放器「更多」页在根层渲染——Pad 居右
+        // 面板的遮罩/玻璃自此盖满含状态栏的全屏（原先画在播放器页内，
+        // 被其顶部 28dp 内边距 + 圆角裁切的面板 Box 挡住，状态栏区域
+        // 断掉）。手机形态是 Dialog 窗口的 ModalBottomSheet，提升无
+        // 行为变化。投屏逻辑与原 PlayerScreen 内实现一致（0.1.15）。
+        if (playerShowMore) {
+            val moreSong = playerState.current
+            if (moreSong != null) {
+                MoreSheet(
+                    song = moreSong,
+                    vm = vm,
+                    hazeState = hazeState,
+                    coverColors = playerCoverColors,
+                    castActive = playerCastActive,
+                    onPlayNext = {
+                        vm.playNext(moreSong)
+                        android.widget.Toast.makeText(context, context.getString(R.string.player_added_next), android.widget.Toast.LENGTH_SHORT).show()
+                        playerShowMore = false
+                    },
+                    onCast = {
+                        playerShowMore = false
+                        val activity = context as? FragmentActivity
+                        if (activity == null || !showCastChooser(activity)) {
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(if (activity == null) R.string.player_cast_unavailable else R.string.player_cast_failed),
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                    onDismiss = { playerShowMore = false },
+                    docked = pad,
+                )
+            }
         }
         // 本轮（0127）第 10 条：「我的」是全屏覆盖页（SettingsOverlay），
         // 画在根 Box 最上层（歌曲操作弹窗等 Dialog 窗口仍在它之上，
@@ -895,6 +1021,8 @@ fun TokiMusicApp(
                 onToggleLike = { vm.toggleLike(ctx.song.id) },
                 onAddToPlaylist = { pl -> vm.addSongToPlaylist(ctx.song, pl); vm.closeSongActions() },
                 onRemoveFromPlaylist = { ctx.playlistId?.let { vm.removeSongFromPlaylist(ctx.song, it) }; vm.closeSongActions() },
+                // 本轮（0132）第 12 条：Pad 上停靠居右（同「更多」页形态）。
+                docked = pad,
             )
         }
         // 第三轮第 15 项：启动自动检查发现的新版提醒（与设置页手动检查共用 UpdatePrompt）。

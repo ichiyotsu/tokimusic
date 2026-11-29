@@ -51,6 +51,7 @@ import com.tokimusic.app.ui.components.SourceBadge
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.ui.components.sourceBadgeBackground
 import kotlinx.coroutines.delay
+import com.tokimusic.app.ui.components.TokiText
 
 /** 搜索结果类型筛选（0.1.20 第 11 项）：单曲 / 歌单 / 歌手 / 歌词。 */
 enum class SearchFilter(@androidx.annotation.StringRes val labelRes: Int) {
@@ -111,7 +112,7 @@ fun SearchPage(
                     query,
                     { query = it },
                     Modifier.fillMaxWidth().focusRequester(focusRequester),
-                    placeholder = { Text(if (home.localMode) stringResource(R.string.search_hint_local_mode) else stringResource(R.string.search_hint)) },
+                    placeholder = { TokiText(if (home.localMode) stringResource(R.string.search_hint_local_mode) else stringResource(R.string.search_hint)) },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     singleLine = true,
                     shape = RoundedCornerShape(percent = 50),
@@ -129,7 +130,7 @@ fun SearchPage(
                                 .clickable { filter = f }
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                         ) {
-                            Text(
+                            TokiText(
                                 stringResource(f.labelRes),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (selected) MaterialTheme.colorScheme.onPrimary
@@ -142,7 +143,7 @@ fun SearchPage(
         }
         if (home.localMode) {
             item {
-                Text(
+                TokiText(
                     stringResource(R.string.search_local_mode_note),
                     Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                     style = MaterialTheme.typography.bodyMedium,
@@ -153,7 +154,7 @@ fun SearchPage(
         }
         if (home.searching) {
             item {
-                Text(
+                TokiText(
                     stringResource(R.string.search_searching),
                     Modifier.padding(horizontal = 24.dp),
                     style = MaterialTheme.typography.bodyMedium,
@@ -217,7 +218,7 @@ fun SearchPage(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Avatar(artist.picUrl, size = 48)
-                        Text(artist.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(artist.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        TokiText(artist.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(artist.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (bothEnabled) SourceBadge(MusicSource.NETEASE, size = 20)
                     }
                 }
@@ -232,7 +233,7 @@ fun SearchPage(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Avatar(artist.picUrl, size = 48)
-                        Text(artist.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(artist.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        TokiText(artist.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(artist.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (bothEnabled) SourceBadge(MusicSource.QQ, size = 20)
                     }
                 }
@@ -240,7 +241,7 @@ fun SearchPage(
             SearchFilter.Lyrics -> {
                 if (searchSource == MusicSource.QQ) {
                     item {
-                        Text(
+                        TokiText(
                             stringResource(R.string.search_qq_lyrics_unsupported),
                             Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                             style = MaterialTheme.typography.bodyMedium,
@@ -266,7 +267,7 @@ fun SearchPage(
 
 @Composable
 private fun EmptyResultHint() {
-    Text(
+    TokiText(
         stringResource(R.string.search_no_results),
         Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
         style = MaterialTheme.typography.bodyMedium,

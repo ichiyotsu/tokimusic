@@ -41,6 +41,7 @@ import com.tokimusic.app.ui.AppViewModel
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import com.tokimusic.app.ui.components.TokiText
 
 /**
  * 音乐等级详情页（本轮 0124 第 15b 项）：从资料库等级块点入的二级页
@@ -94,7 +95,7 @@ fun LevelDetailScreen(
     ) {
         item {
             // 大字号当前等级。
-            Text(
+            TokiText(
                 if (snapshot.isMaxLevel) stringResource(R.string.level_max_suffix, snapshot.level) else "Lv.${snapshot.level}",
                 Modifier.padding(horizontal = 24.dp),
                 style = MaterialTheme.typography.displayMedium,
@@ -134,7 +135,7 @@ fun LevelDetailScreen(
                             .background(MaterialTheme.colorScheme.surface)
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     ) {
-                        Text(
+                        TokiText(
                             formatPointCount(snapshot.totalPoints),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
@@ -143,13 +144,13 @@ fun LevelDetailScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth()) {
-                    Text(
+                    TokiText(
                         formatPointCount(snapshot.levelFloor),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.weight(1f))
-                    Text(
+                    TokiText(
                         if (snapshot.isMaxLevel) stringResource(R.string.level_max) else formatPointCount(snapshot.nextLevelFloor ?: snapshot.levelFloor),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -159,9 +160,9 @@ fun LevelDetailScreen(
         }
         item {
             Column(Modifier.padding(horizontal = 24.dp)) {
-                Text(stringResource(R.string.level_requirements), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                TokiText(stringResource(R.string.level_requirements), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
-                Text(
+                TokiText(
                     stringResource(R.string.level_today_total, snapshot.todayPoints, snapshot.dailyCap),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -174,14 +175,14 @@ fun LevelDetailScreen(
                 Column(Modifier.padding(horizontal = 24.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(row.title, style = MaterialTheme.typography.titleMedium)
-                            Text(
+                            TokiText(row.title, style = MaterialTheme.typography.titleMedium)
+                            TokiText(
                                 row.description,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Text(row.progressText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                        TokiText(row.progressText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(6.dp))
                     LinearProgressIndicator(

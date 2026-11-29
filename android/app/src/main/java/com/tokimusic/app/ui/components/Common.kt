@@ -1,4 +1,10 @@
 package com.tokimusic.app.ui.components
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,10 +20,14 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -48,6 +58,7 @@ import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.ui.theme.CjkBoldFamily
 import com.tokimusic.app.ui.theme.fontFamilyForText
+import com.tokimusic.app.ui.theme.withInterRuns
 
 /**
  * 分组标题（TokiStudio 0.1.10 SectionTitle 配方）：titleLarge 粗体，上边距
@@ -55,8 +66,8 @@ import com.tokimusic.app.ui.theme.fontFamilyForText
  */
 @Composable fun SectionTitle(title: String, note: String? = null) {
     Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-        if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TokiText(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+        if (note != null) TokiText(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -86,8 +97,8 @@ import com.tokimusic.app.ui.theme.fontFamilyForText
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(headline, style = MaterialTheme.typography.titleMedium, color = headlineColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (supporting != null) Text(supporting, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TokiText(headline, style = MaterialTheme.typography.titleMedium, color = headlineColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (supporting != null) TokiText(supporting, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (trailing != null) { Spacer(Modifier.width(12.dp)); trailing() }
     }
@@ -218,7 +229,7 @@ fun resolveArtistTap(
                 if (song.artists.isNotEmpty()) append(" · ")
                 append(song.albumName)
             }
-        }
+        }.withInterRuns()
     }
     // 第 6 项：长按打开歌曲操作弹窗；没传 onLongPress 的地方保持普通点击。
     // 0.1.21：dimmed（关源且无本地文件）时整行不可点、不可长按。
@@ -228,7 +239,7 @@ fun resolveArtistTap(
         else -> Modifier.fillMaxWidth().clickable(onClick = onClick)
     }
     Row(rowModifier.padding(horizontal = horizontalPadding, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (index != null) { Text("${index + 1}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(28.dp)) }
+        if (index != null) { TokiText("${index + 1}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(28.dp)) }
         // 0.1.13 第 23 项：双源同时展示时，封面左上角叠源徽标。
         Box(Modifier.size(48.dp).then(if (dimmed) Modifier.alpha(0.5f) else Modifier)) {
             AsyncImage(song.picUrl, song.name, Modifier.matchParentSize().clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
@@ -248,7 +259,7 @@ fun resolveArtistTap(
             // 同一行、居中对齐；歌名 weight(fill=false) 先量，长名截断后
             // icon 仍紧贴可见文字之后。
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(song.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontFamily = fontFamilyForText(song.name), color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TokiText(song.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, fontFamily = fontFamilyForText(song.name), color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (titleTrailing != null) {
                     Spacer(Modifier.width(6.dp))
                     titleTrailing()
@@ -266,22 +277,27 @@ fun resolveArtistTap(
                     },
                 )
             } else {
-                Text(subtitle.text, style = MaterialTheme.typography.bodySmall, fontFamily = fontFamilyForText(subtitle.text), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TokiText(subtitle.text, style = MaterialTheme.typography.bodySmall, fontFamily = fontFamilyForText(subtitle.text), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // 0.1.21：关源不可播标注（「本地模式暂不可用」/「源已关闭暂不可用」）。
             if (dimmed && dimmedLabel != null) {
-                Text(dimmedLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                TokiText(dimmedLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
         // trailingText 优先（听歌排行显示“x 次”）；否则显示歌曲时长。
         // 第五轮第 10 项：可选尾部操作位（搜索行的小圆播放钮），其余调用点默认无。
         if (dimmed) Unit
-        else if (trailingText != null) Text(trailingText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else if (song.durationMs > 0) Text(formatDuration(song.durationMs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (trailingText != null) TokiText(trailingText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (song.durationMs > 0) TokiText(formatDuration(song.durationMs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (trailingAction != null) { Spacer(Modifier.width(12.dp)); trailingAction() }
     }
 }
 @Composable fun PlaylistCard(playlist: Playlist, showSourceBadge: Boolean = false, onClick: () -> Unit) {
+    // 本轮（0132）第 13 条：卡片总高预算 = 封面 140 + 间隔 8 + 标题
+    // bodyMedium 两行 48 + 首数 bodySmall 一行 20 = 216dp。放进固定
+    // 行高网格时，网格行高必须 ≥216（主页推荐歌单网格曾按 204/行
+    // 给高，首数行被格子底边裁掉约半行，已改 448dp 总高）。封面宽
+    // 140dp 落在第 4 条封面钳制区间（128–200dp）内，合规。
     // 0.1.17 第 2 项：恢复 0.1.15 之前的形态——歌单名在卡片外面：
     // 纯 Column（140dp 宽）→ 140dp 封面（20dp 圆角）→ 8dp 间隔 →
     // 标题 bodyMedium 两行 → 首数 bodySmall。0.1.15 第 11 项的 Monet
@@ -301,8 +317,8 @@ fun resolveArtistTap(
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(playlist.name, style = MaterialTheme.typography.bodyMedium, fontFamily = fontFamilyForText(playlist.name, CjkBoldFamily), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(stringResource(R.string.common_song_count, playlist.trackCount), style = MaterialTheme.typography.bodySmall, fontFamily = CjkBoldFamily, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TokiText(playlist.name, style = MaterialTheme.typography.bodyMedium, fontFamily = fontFamilyForText(playlist.name, CjkBoldFamily), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        TokiText(stringResource(R.string.common_song_count, playlist.trackCount), style = MaterialTheme.typography.bodySmall, fontFamily = CjkBoldFamily, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -458,7 +474,7 @@ fun TokiPillGroup(options: List<String>, selectedIndex: Int, onSelect: (Int) -> 
                         .pressScale(interaction, 0.96f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
+                    TokiText(
                         label,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
@@ -612,8 +628,8 @@ fun TokiCardRow(
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TokiText(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) TokiText(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -626,7 +642,7 @@ fun TokiCardRow(
  * 里面用 4dp 的行同步改为 0dp，合计仍为 24dp），底部 28dp。设置 /
  * 搜索 / 队列三个弹窗共用。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TokiSheetContainer(
     onDismiss: () -> Unit,
@@ -634,8 +650,63 @@ fun TokiSheetContainer(
     // 0.1.17 第 18 项：底色可传——搜索页用 90% 不透明度的底色做
     // 模糊透明效果；其他弹窗不传，仍是不透明 surfaceContainerLow。
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    // 本轮（0132）第 12 条 (2)：Pad 停靠形态——与播放器「更多」页
+    // 的 MoreSheetDocked 同款：应用内全屏层（遮罩盖满含状态栏）+
+    // 右下停靠面板（宽 420dp、四角 28dp），不用 ModalBottomSheet
+    // （宽屏居中限宽、靠不到右缘）。目前唯一调用方 SongActionsSheet。
+    docked: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (docked) {
+        val scheme = MaterialTheme.motionScheme
+        var visible by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { visible = true }
+        val scope = rememberCoroutineScope()
+        var closing by remember { mutableStateOf(false) }
+        val dismissAnimated: () -> Unit = {
+            if (!closing) {
+                closing = true
+                visible = false
+                scope.launch {
+                    delay(280)
+                    onDismiss()
+                }
+            }
+        }
+        BackHandler { dismissAnimated() }
+        Box(Modifier.fillMaxSize()) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(scheme.defaultEffectsSpec()),
+                exit = fadeOut(scheme.defaultEffectsSpec()),
+            ) {
+                Box(
+                    Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { dismissAnimated() },
+                )
+            }
+            AnimatedVisibility(
+                visible = visible,
+                enter = slideInVertically(scheme.defaultSpatialSpec()) { it } + fadeIn(scheme.defaultEffectsSpec()),
+                exit = slideOutVertically(scheme.defaultSpatialSpec()) { it } + fadeOut(scheme.defaultEffectsSpec()),
+                modifier = Modifier.align(Alignment.BottomEnd),
+            ) {
+                Box(
+                    Modifier.padding(end = 24.dp, bottom = 24.dp).navigationBarsPadding()
+                        .width(420.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(containerColor),
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 24.dp).padding(bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        content = content,
+                    )
+                }
+            }
+        }
+        return
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

@@ -2,6 +2,7 @@ package com.tokimusic.app.ui
 
 import com.tokimusic.app.ui.home.PAD_RECOMMEND_COLUMNS
 import com.tokimusic.app.ui.home.recommendCardWidthDp
+import com.tokimusic.app.ui.player.padPlayerCoverWidthDp
 import com.tokimusic.app.ui.player.padPlayerLeftWidthDp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,15 +40,36 @@ class PadLayoutTest {
     }
 
     @Test
-    fun playerLeftWidthIsFourSixthsWithFloor() {
-        // ≥940dp：纯 4:6。
-        assertEquals(512f, padPlayerLeftWidthDp(1280f), 0.01f)
-        assertEquals(400f, padPlayerLeftWidthDp(1000f), 0.01f)
-        assertEquals(376f, padPlayerLeftWidthDp(940f), 0.01f)
-        // <940dp：控制行 376dp 下限（800 → 376 而非 320）。
-        assertEquals(376f, padPlayerLeftWidthDp(800f), 0.01f)
+    fun playerLeftWidthIsFiveFiveWithFloor() {
+        // 本轮（0132）第 5 条：4:6 → 5:5。≥752dp：纯 5:5。
+        assertEquals(640f, padPlayerLeftWidthDp(1280f), 0.01f)
+        assertEquals(500f, padPlayerLeftWidthDp(1000f), 0.01f)
+        assertEquals(400f, padPlayerLeftWidthDp(800f), 0.01f)
+        assertEquals(376f, padPlayerLeftWidthDp(752f), 0.01f)
+        // 600–752dp：376dp 控制行下限生效（左列占比最高 62.7%）。
+        assertEquals(376f, padPlayerLeftWidthDp(700f), 0.01f)
         assertEquals(376f, padPlayerLeftWidthDp(600f), 0.01f)
-        // 大屏仍按 0.4 比例走。
-        assertEquals(800f, padPlayerLeftWidthDp(2000f), 0.01f)
+        // 大屏仍按 0.5 比例走。
+        assertEquals(1000f, padPlayerLeftWidthDp(2000f), 0.01f)
+    }
+
+    @Test
+    fun playerCoverWidthIsSevenEighthsOfInnerWidth() {
+        // 1280 窗口：左列 640 − 边距 48 = 592 → 封面 518（旧整幅 592）。
+        assertEquals(518f, padPlayerCoverWidthDp(592f), 0.01f)
+        // 800 窗口：左列 400 − 48 = 352 → 308。
+        assertEquals(308f, padPlayerCoverWidthDp(352f), 0.01f)
+        assertEquals(0f, padPlayerCoverWidthDp(0f), 0.01f)
+        assertEquals(0f, padPlayerCoverWidthDp(-10f), 0.01f)
+    }
+@Test
+    fun artistPillListTopPaddingAlignsPillWithFollowButton() {
+        // 本轮（0132）第 14 条 (2)：列表顶 = topPadding − 60（pill 心
+        // 与关注钮心同高）；状态栏 24 + 顶栏 64 = 88 → 28。
+        assertEquals(28f, com.tokimusic.app.ui.components.artistPillListTopPaddingDp(88f), 0.001f)
+        assertEquals(40f, com.tokimusic.app.ui.components.artistPillListTopPaddingDp(100f), 0.001f)
+        // 顶栏高不足 60 时钳到 0，不出负内边距。
+        assertEquals(0f, com.tokimusic.app.ui.components.artistPillListTopPaddingDp(50f), 0.001f)
+        assertEquals(0f, com.tokimusic.app.ui.components.artistPillListTopPaddingDp(0f), 0.001f)
     }
 }

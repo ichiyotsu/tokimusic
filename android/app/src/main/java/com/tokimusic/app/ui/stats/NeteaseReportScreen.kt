@@ -32,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.R
 import com.tokimusic.app.ui.components.TokiPillGroup
 import com.tokimusic.app.ui.theme.TokiBlack
+import com.tokimusic.app.ui.components.TokiText
 
 private enum class ReportRange(@androidx.annotation.StringRes val labelRes: Int) { Week(R.string.stats_week), Year(R.string.stats_year) }
 
@@ -88,13 +89,13 @@ fun NeteaseReportScreen(
                     Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
-                    Text(formatLongDuration(totalMs), style = MaterialTheme.typography.headlineLarge)
-                    Text(
+                    TokiText(formatLongDuration(totalMs), style = MaterialTheme.typography.headlineLarge)
+                    TokiText(
                         totalLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(
+                    TokiText(
                         stringResource(R.string.stats_estimate_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -109,7 +110,7 @@ fun NeteaseReportScreen(
                     // 榜单返回条数时，明示这笔总时长的覆盖缺口。
                     val listenSongs = mine.profile?.listenSongs ?: -1
                     if (range == ReportRange.Year && listenSongs > records.size) {
-                        Text(
+                        TokiText(
                             stringResource(R.string.stats_estimate_coverage, records.size, listenSongs),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -119,7 +120,7 @@ fun NeteaseReportScreen(
             }
             if (records.isEmpty()) {
                 item {
-                    Text(
+                    TokiText(
                         stringResource(R.string.stats_no_listen_records),
                         Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                         style = MaterialTheme.typography.bodyMedium,

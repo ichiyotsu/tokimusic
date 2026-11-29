@@ -54,6 +54,7 @@ import com.tokimusic.app.data.model.qqArtistId
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.components.DetailPlayControls
 import com.tokimusic.app.ui.components.DetailScaffold
+import com.tokimusic.app.ui.components.artistPillListTopPaddingDp
 import com.tokimusic.app.ui.components.DetailSongRow
 import com.tokimusic.app.ui.components.DetailTitle
 import com.tokimusic.app.ui.components.formatTotalDurationMs
@@ -63,6 +64,7 @@ import com.tokimusic.app.ui.components.TokiDialog
 import com.tokimusic.app.ui.components.resolveArtistTap
 import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.rememberCoverColors
+import com.tokimusic.app.ui.components.TokiText
 
 private enum class ArtistSection { Songs, Albums }
 
@@ -100,6 +102,8 @@ fun ArtistScreen(
     onOpenQqArtist: (String) -> Unit = {},
     // 本轮（0130）第 3 条：Pad 4:6 分栏（透传 DetailScaffold）。
     pad: Boolean = false,
+    // 本轮（0132）第 3 条 a：顶栏高（Pad 列表顶距用，透传脚手架）。
+    topPadding: Dp = 0.dp,
 ) {
     var artist by remember { mutableStateOf<Artist?>(null) }
     var allSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
@@ -211,6 +215,10 @@ fun ArtistScreen(
         coverColors = coverColors,
         gradientBottom = tokiPageColor(),
         pad = pad,
+        // 本轮（0132）第 14 条 (1)(2)：Pad 列表顶对齐口径——第一项
+        // pill 行与顶栏关注钮同行居中、歌曲行从钮以下开始（几何见
+        // artistPillListTopPaddingDp）；手机该参数不被脚手架使用。
+        padListTopPadding = if (pad) artistPillListTopPaddingDp(topPadding.value).dp else topPadding,
         // 封面下缘淡出色本轮第 10 条起由脚手架统一计算，不再传 top。
         bottomFadeTo = tokiPageColor(),
         bottomFadeHeight = 32.dp,
@@ -223,9 +231,9 @@ fun ArtistScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(stringResource(R.string.artist_load_failed), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FilledTonalButton(onClick = { reloadKey++ }, Modifier.height(56.dp)) { Text(stringResource(R.string.common_retry)) }
+                TokiText(stringResource(R.string.artist_load_failed), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                TokiText(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FilledTonalButton(onClick = { reloadKey++ }, Modifier.height(56.dp)) { TokiText(stringResource(R.string.common_retry)) }
             }
         },
         titleBlock = {
@@ -246,7 +254,7 @@ fun ArtistScreen(
             } ?: ""
             if (counts.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                Text(counts, style = MaterialTheme.typography.bodyMedium, color = coverColors.onCoverTextDim())
+                TokiText(counts, style = MaterialTheme.typography.bodyMedium, color = coverColors.onCoverTextDim())
             }
             a?.briefDesc?.takeIf { it.isNotBlank() }?.let { desc ->
                 Spacer(Modifier.height(8.dp))
@@ -256,7 +264,7 @@ fun ArtistScreen(
                     Modifier.fillMaxWidth()
                         .let { if (overflow) it.clickable { expanded = !expanded } else it },
                 ) {
-                    Text(
+                    TokiText(
                         desc,
                         style = MaterialTheme.typography.bodyMedium,
                         color = coverColors.onCoverTextDim(),
@@ -266,7 +274,7 @@ fun ArtistScreen(
                     )
                     if (overflow) {
                         Spacer(Modifier.height(4.dp))
-                        Text(
+                        TokiText(
                             if (expanded) stringResource(R.string.artist_collapse) else stringResource(R.string.artist_expand),
                             style = MaterialTheme.typography.bodySmall,
                             color = coverColors.onCoverTextDim(),
@@ -298,7 +306,7 @@ fun ArtistScreen(
                     )
                     Spacer(Modifier.width(16.dp))
                 }
-                Text(
+                TokiText(
                     stringResource(R.string.playlist_count_duration, allSongs.size, formatTotalDurationMs(totalMs)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = coverColors.onCoverTextDim(),
@@ -344,7 +352,7 @@ fun ArtistScreen(
                 // 下方一片空白；"暂无专辑"同款在下面那个分支）。
                 if (a != null && songsLoaded && allSongs.isEmpty()) {
                     item {
-                        Text(
+                        TokiText(
                             stringResource(R.string.common_no_songs),
                             Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                             style = MaterialTheme.typography.bodyMedium,
@@ -375,7 +383,7 @@ fun ArtistScreen(
                 // 大排查 S8：切到"专辑"且专辑为空时之前下方一片
                 // 空白、无任何提示，补一行空态文案。
                 item {
-                    Text(
+                    TokiText(
                         stringResource(R.string.artist_no_albums),
                         Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                         style = MaterialTheme.typography.bodyMedium,
@@ -397,7 +405,7 @@ private fun SectionPill(text: String, selected: Boolean, coverColors: com.tokimu
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        TokiText(
             text,
             style = MaterialTheme.typography.titleMedium,
             color = if (selected) (if (coverColors.isLight()) Color.White else Color.Black) else coverColors.onCoverText(),
@@ -415,9 +423,9 @@ private fun AlbumCard(album: Album, textColor: Color, dimColor: Color, onClick: 
             contentScale = ContentScale.Crop,
         )
         Spacer(Modifier.height(8.dp))
-        Text(album.name, style = MaterialTheme.typography.bodyMedium, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(album.name), color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        TokiText(album.name, style = MaterialTheme.typography.bodyMedium, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(album.name), color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val albumCardSubtitle = if (album.trackCount > 0) stringResource(R.string.common_song_count, album.trackCount) else album.artistText
-        Text(
+        TokiText(
             albumCardSubtitle,
             style = MaterialTheme.typography.bodySmall,
             fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(albumCardSubtitle),

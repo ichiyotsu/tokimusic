@@ -76,6 +76,7 @@ import java.time.YearMonth
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.tokimusic.app.ui.components.TokiText
 
 private enum class Granularity(@androidx.annotation.StringRes val labelRes: Int) { Day(R.string.stats_day), Month(R.string.stats_month), Year(R.string.stats_year) }
 
@@ -208,7 +209,7 @@ fun ListeningStatsScreen(
                 IconButton(onClick = { offset-- }, enabled = true) {
                     Icon(Icons.Rounded.ChevronLeft, contentDescription = stringResource(R.string.stats_prev_period))
                 }
-                Text(periodLabel, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TokiText(periodLabel, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 IconButton(onClick = { if (offset < 0) offset++ }, enabled = offset < 0) {
                     Icon(Icons.Rounded.ChevronRight, contentDescription = stringResource(R.string.stats_next_period))
                 }
@@ -221,13 +222,13 @@ fun ListeningStatsScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(formatLongDuration(totalMs), style = MaterialTheme.typography.headlineLarge)
-                    Text(
+                    TokiText(formatLongDuration(totalMs), style = MaterialTheme.typography.headlineLarge)
+                    TokiText(
                         stringResource(R.string.stats_local_total_label),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(
+                    TokiText(
                         stringResource(R.string.stats_local_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -281,7 +282,7 @@ fun ListeningStatsScreen(
         item { SectionTitle(stringResource(R.string.stats_top_songs)) }
         if (frequentSongs.isEmpty()) {
             item {
-                Text(
+                TokiText(
                     stringResource(R.string.stats_no_records),
                     Modifier.padding(horizontal = 24.dp),
                     style = MaterialTheme.typography.bodyMedium,
@@ -315,11 +316,11 @@ fun ListeningStatsScreen(
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(
+                    TokiText(
                         stringResource(R.string.stats_netease_hours, formatHours(mine.estimatedListeningMinutes)),
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    Text(
+                    TokiText(
                         stringResource(R.string.stats_estimate_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -509,14 +510,14 @@ private fun ListeningChart(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(selectedPoint.fullLabel, style = tooltipTitleStyle)
-                        Text(formatLongDuration(selectedPoint.millis), style = tooltipBodyStyle)
+                        TokiText(selectedPoint.fullLabel, style = tooltipTitleStyle)
+                        TokiText(formatLongDuration(selectedPoint.millis), style = tooltipBodyStyle)
                     }
                 }
             }
         }
         if (points.isNotEmpty() && points.all { it.millis == 0L }) {
-            Text(
+            TokiText(
                 stringResource(R.string.stats_no_records_hint),
                 Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                 style = MaterialTheme.typography.bodyMedium,
@@ -550,20 +551,20 @@ private fun TreemapPreview(entries: List<TreemapEntry>, range: TreemapRange) {
     )
     Column(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
-            Text(stringResource(R.string.stats_range_total, rangeLabel, formatLongDuration(totalMs)), style = MaterialTheme.typography.headlineLarge)
-            Text(
+            TokiText(stringResource(R.string.stats_range_total, rangeLabel, formatLongDuration(totalMs)), style = MaterialTheme.typography.headlineLarge)
+            TokiText(
                 if (emptyBuckets > 0) stringResource(R.string.stats_empty_buckets, emptyBuckets) else stringResource(R.string.stats_all_buckets_filled),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
-            Text(
+            TokiText(
                 stringResource(R.string.stats_local_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
         }
         if (entries.isEmpty()) {
-            Text(
+            TokiText(
                 stringResource(R.string.stats_no_records_hint),
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
                 style = MaterialTheme.typography.bodyMedium,
@@ -594,11 +595,11 @@ private fun TreemapPreview(entries: List<TreemapEntry>, range: TreemapRange) {
                     ) {
                         if (wDp > 76.dp && hDp > 52.dp) {
                             Column {
-                                Text(rect.entry.label, style = MaterialTheme.typography.titleMedium, color = fg)
-                                Text(formatLongDuration(rect.entry.millis), style = MaterialTheme.typography.bodySmall, color = fg)
+                                TokiText(rect.entry.label, style = MaterialTheme.typography.titleMedium, color = fg)
+                                TokiText(formatLongDuration(rect.entry.millis), style = MaterialTheme.typography.bodySmall, color = fg)
                             }
                         } else if (wDp > 44.dp && hDp > 28.dp) {
-                            Text(rect.entry.label, style = MaterialTheme.typography.bodySmall, color = fg)
+                            TokiText(rect.entry.label, style = MaterialTheme.typography.bodySmall, color = fg)
                         }
                     }
                 }
@@ -608,7 +609,7 @@ private fun TreemapPreview(entries: List<TreemapEntry>, range: TreemapRange) {
                 entries.sortedByDescending { it.millis }.forEach { entry ->
                     SettingsRow(
                         headline = entry.label,
-                        trailing = { Text(formatLongDuration(entry.millis), style = MaterialTheme.typography.bodyMedium) },
+                        trailing = { TokiText(formatLongDuration(entry.millis), style = MaterialTheme.typography.bodyMedium) },
                     )
                 }
             }

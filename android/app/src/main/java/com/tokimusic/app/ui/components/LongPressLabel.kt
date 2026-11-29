@@ -20,7 +20,7 @@ fun TokiLongPressLabel(
 ) {
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-        tooltip = { PlainTooltip { Text(label) } },
+        tooltip = { PlainTooltip { TokiText(label) } },
         state = rememberTooltipState(),
         modifier = modifier,
     ) {

@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.tokimusic.app.ui.components.TokiSheetContainer
 import androidx.compose.ui.res.stringResource
 import com.tokimusic.app.R
+import com.tokimusic.app.ui.components.TokiText
 
 /**
  * 第五轮第 15 项：更新完首次启动的优化二次确认（底部弹窗）。
@@ -35,8 +36,8 @@ fun OptimizeSheet(
 ) {
     TokiSheetContainer(onDismiss = onDecline) {
         if (result == null) {
-            Text(stringResource(R.string.optimize_title), style = MaterialTheme.typography.headlineSmall)
-            Text(
+            TokiText(stringResource(R.string.optimize_title), style = MaterialTheme.typography.headlineSmall)
+            TokiText(
                 stringResource(R.string.optimize_prompt),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -52,20 +53,20 @@ fun OptimizeSheet(
                 enabled = !cleaning,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
             ) {
-                Text(if (cleaning) stringResource(R.string.optimize_running) else stringResource(R.string.optimize_now))
+                TokiText(if (cleaning) stringResource(R.string.optimize_running) else stringResource(R.string.optimize_now))
             }
             TextButton(onClick = onDecline, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                Text(stringResource(R.string.optimize_skip))
+                TokiText(stringResource(R.string.optimize_skip))
             }
         } else {
-            Text(stringResource(R.string.optimize_done), style = MaterialTheme.typography.headlineSmall)
+            TokiText(stringResource(R.string.optimize_done), style = MaterialTheme.typography.headlineSmall)
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 OptimizeRow(stringResource(R.string.optimize_cleaned), AppOptimizer.formatBytes(result.cleanedBytes))
                 OptimizeRow(stringResource(R.string.optimize_cache_before), AppOptimizer.formatBytes(result.before.cacheTotalBytes))
                 OptimizeRow(stringResource(R.string.optimize_cache_after), AppOptimizer.formatBytes(result.cacheTotalAfterBytes))
             }
             Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                Text(stringResource(R.string.optimize_ok))
+                TokiText(stringResource(R.string.optimize_ok))
             }
         }
     }
@@ -78,7 +79,7 @@ private fun OptimizeRow(label: String, value: String) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleMedium)
+        TokiText(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TokiText(value, style = MaterialTheme.typography.titleMedium)
     }
 }

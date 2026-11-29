@@ -36,6 +36,7 @@ import com.tokimusic.app.ui.components.DetailTitle
 import com.tokimusic.app.ui.components.formatTotalDurationMs
 import com.tokimusic.app.ui.components.resolveArtistTap
 import com.tokimusic.app.ui.theme.rememberCoverColors
+import com.tokimusic.app.ui.components.TokiText
 
 /**
  * 歌单详情（第二轮第 8/9/10 项；第三轮第 4/5/6/7 项重排）：
@@ -66,7 +67,7 @@ import com.tokimusic.app.ui.theme.rememberCoverColors
 private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graphics.Color) {
     var expanded by remember(text) { mutableStateOf(false) }
     var overflowed by remember(text) { mutableStateOf(false) }
-    Text(
+    TokiText(
         text, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(text),
         style = MaterialTheme.typography.headlineMedium,
         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
@@ -100,6 +101,12 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
     onFavoriteAction: (Pair<Boolean, () -> Unit>?) -> Unit = {},
     // 本轮（0130）第 3 条：Pad 4:6 分栏（透传 DetailScaffold）。
     pad: Boolean = false,
+    // 本轮（0132）第 3 条：顶栏高（Pad 列表顶距用，透传脚手架）与
+    // 三栏权重/信息列顶部动作位（透传脚手架）。
+    topPadding: Dp = 0.dp,
+    padInfoWeight: Float = 4f,
+    padListWeight: Float = 6f,
+    padInfoTopAction: (@Composable () -> Unit)? = null,
 ) {
     var detail by remember { mutableStateOf<Pair<Playlist, List<Song>>?>(null) }
     var loadError by remember { mutableStateOf(false) }
@@ -202,6 +209,10 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
         coverColors = coverColors,
         gradientBottom = coverColors.bottom,
         pad = pad,
+        padInfoWeight = padInfoWeight,
+        padListWeight = padListWeight,
+        padListTopPadding = topPadding,
+        padInfoTopAction = padInfoTopAction,
         // 封面下缘淡出色本轮第 10 条起由脚手架统一计算（整页渐变在
         // 封面底边处的真实色）——第六轮第 3 项传的 colorAt(1/3) 与
         // 三段渐变的实际底边色对不上，底边仍有台阶（截图反馈）。
@@ -216,16 +227,16 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(stringResource(R.string.playlist_load_failed), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FilledTonalButton(onClick = { reloadKey++ }, Modifier.height(56.dp)) { Text(stringResource(R.string.common_retry)) }
+                TokiText(stringResource(R.string.playlist_load_failed), style = MaterialTheme.typography.titleMedium)
+                TokiText(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FilledTonalButton(onClick = { reloadKey++ }, Modifier.height(56.dp)) { TokiText(stringResource(R.string.common_retry)) }
             }
         },
         titleBlock = { titleFraction ->
             // 第三轮第 6 项：小标题（作者）→ 大标题 → 胶囊播放键 +
             // 曲目统计；颜色按封面亮度自适应（亮封面深字 / 暗封面白字）。
             if (pl.creatorName.isNotBlank()) {
-                Text(
+                TokiText(
                     pl.creatorName,
                     style = MaterialTheme.typography.titleSmall,
                     fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(pl.creatorName),
@@ -284,7 +295,7 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
                 Spacer(Modifier.height(12.dp))
             }
             // 曲目统计移到控制行下方做描述行（参考图同款位置）。
-            Text(
+            TokiText(
                 stringResource(R.string.playlist_count_duration, count, formatTotalDurationMs(totalMs)),
                 style = MaterialTheme.typography.bodyMedium,
                 color = coverColors.onCoverTextDimAt(titleFraction),
@@ -293,7 +304,7 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
             )
             if (pl.description.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
-                Text(
+                TokiText(
                     pl.description,
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(pl.description),
@@ -309,7 +320,7 @@ private fun ExpandableDetailTitle(text: String, color: androidx.compose.ui.graph
             val openArtistForRows: (Long) -> Unit = { id -> resolveArtistTap(tracks, id, onOpenArtist, onOpenQqArtist) }
             if (detail != null && tracks.isEmpty()) {
                 item {
-                    Text(
+                    TokiText(
                         when {
                             playlistId == LOCAL_NETEASE_PLAYLIST_ID || playlistId == LOCAL_QQ_PLAYLIST_ID || playlistId == LOCAL_DOWNLOAD_PLAYLIST_ID -> stringResource(R.string.playlist_no_imported)
                             vm.isSourceDisabled(pl.source) -> stringResource(R.string.playlist_no_cached)

@@ -1659,7 +1659,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 下载取址（静默版）：只走源自身路由，不做本地优先（调用方已查过登记表）。 */
     private suspend fun downloadUrlFor(song: Song): String? = when (song.source) {
-        MusicSource.NETEASE -> runCatching { api.songUrl(song.id).url }.getOrNull()?.takeIf { it.isNotBlank() }
+        // 本轮（0132）第 1 条：试听片段不下载（存下来是截断文件，与
+        // 播放同口径拦下，计入下载失败数）。
+        MusicSource.NETEASE -> runCatching { api.songUrl(song.id) }.getOrNull()
+            ?.takeIf { !it.isTrial }?.url?.takeIf { it.isNotBlank() }
         MusicSource.QQ -> (runCatching { qqClient.songUrl(song.sourceId, store.audioQuality) }.getOrNull() as? QqSongUrlResult.Url)?.url
         MusicSource.YOUTUBEMUSIC -> (runCatching { ytClient.songUrl(song.sourceId) }.getOrNull() as? com.tokimusic.app.data.api.YtSongUrlResult.Url)?.url
         MusicSource.LOCAL -> null
@@ -2028,9 +2031,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             _userMessage.value = AppStrings.getOrFallback(R.string.msg_no_play_url_retry, "无法获取播放地址，请重试"); return null
         }
+        // 本轮（0132）第 1 条：试听片段不当完整歌曲播——旧判断只在
+        // url 为空时看 isTrial，带片段地址时直接把片段交给了播放器，
+        // 播几秒流结束就自动切歌。现在只要 isTrial 就拦下并说明。
+        if (result.isTrial) {
+            _userMessage.value = AppStrings.getOrFallback(R.string.msg_trial_only, "这首歌仅提供试听，暂无完整播放地址")
+            return null
+        }
         val url = result.url
         if (url.isNullOrBlank()) {
-            _userMessage.value = if (result.isTrial) AppStrings.getOrFallback(R.string.msg_trial_only, "这首歌仅提供试听，暂无完整播放地址") else AppStrings.getOrFallback(R.string.msg_no_play_url, "这首歌暂无播放地址（可能无版权或需 VIP）")
+            _userMessage.value = AppStrings.getOrFallback(R.string.msg_no_play_url, "这首歌暂无播放地址（可能无版权或需 VIP）")
             return null
         }
         return url
@@ -2057,7 +2067,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (songBlockedLabel(song) != null) return null
         return when (song.source) {
             MusicSource.QQ -> (runCatching { qqClient.songUrl(song.sourceId, store.audioQuality) }.getOrNull() as? QqSongUrlResult.Url)?.url
-            MusicSource.NETEASE -> runCatching { api.songUrl(song.id).url }.getOrNull()
+            // 本轮（0132）第 1 条：队列懒加载同样拦试听——旧实现只取
+            // .url，试听片段被当整首歌塞进队列，播几秒流结束自动切
+            // 下一首（用户报的 bug 主路径）。试听返回 null，播放器走
+            // 既有「暂无播放地址」跳过说明。另：全路由 -460（撞风控）
+            // 时如实提示限流，不让用户以为是逐首无版权（用户 21:37
+            // 证据：两个症状都是网易云风控表现）。
+            MusicSource.NETEASE -> try {
+                api.songUrl(song.id).takeIf { !it.isTrial }?.url?.takeIf { it.isNotBlank() }
+            } catch (e: ApiException) {
+                if (e.kind == ApiErrorKind.RateLimited) _userMessage.value = apiErrorText(e)
+                null
+            } catch (e: Exception) {
+                null
+            }
             MusicSource.YOUTUBEMUSIC -> (runCatching { ytClient.songUrl(song.sourceId) }.getOrNull() as? com.tokimusic.app.data.api.YtSongUrlResult.Url)?.url
             MusicSource.LOCAL -> song.sourceId.takeIf { it.isNotBlank() }
         }
@@ -2268,8 +2291,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 attempts++
                 try {
                     val key = api.qrKey(); qrImage.value = api.qrCreate(key)
+                    // 本轮（0132）第 2 条：轮询容错——单次瞬时失败不再
+                    // 判死整个登录（旧实现一次抖动就报「连不上网易云」，
+                    // 而扫码确认时轮询已跑最久、最易撞上抖动）。连续
+                    // 失败达 QrLoginPolicy 上限才上抛；成功一轮清零。
+                    var consecutiveFailures = 0
                     while (true) {
-                        val check = api.qrCheck(key); qrState.value = check
+                        val check = try {
+                            api.qrCheck(key)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (!com.tokimusic.app.data.api.QrLoginPolicy.isTransientPollFailure(e)) throw e
+                            consecutiveFailures++
+                            if (!com.tokimusic.app.data.api.QrLoginPolicy.shouldContinuePolling(consecutiveFailures)) throw e
+                            delay(2000)
+                            continue
+                        }
+                        consecutiveFailures = 0
+                        qrState.value = check
                         if (check.code == 803) { refreshSession(); return@launch }
                         if (check.code == 800) break
                         delay(2000)

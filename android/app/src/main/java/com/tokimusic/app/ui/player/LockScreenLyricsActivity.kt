@@ -65,6 +65,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import com.tokimusic.app.ui.components.TokiText
 
 /**
  * 本轮（0128）第 18 条：专用锁屏歌词页（独立 Activity，showWhenLocked
@@ -193,14 +194,14 @@ private fun LockScreenLyricsContent(player: PlayerController) {
             val dateText = remember(nowMs / 60_000) {
                 SimpleDateFormat("M月d日 EEEE", Locale.getDefault()).format(Date(nowMs))
             }
-            Text(
+            TokiText(
                 timeText,
                 style = MaterialTheme.typography.displayLarge,
                 fontWeight = FontWeight.Bold,
                 fontFamily = fontFamilyForText(timeText),
                 color = Color.White,
             )
-            Text(
+            TokiText(
                 dateText,
                 style = MaterialTheme.typography.titleMedium,
                 fontFamily = fontFamilyForText(dateText),
@@ -220,7 +221,7 @@ private fun LockScreenLyricsContent(player: PlayerController) {
                     for (i in (active - 2)..(active + 2)) {
                         val line = lines.getOrNull(i) ?: continue
                         val distance = kotlin.math.abs(i - active)
-                        Text(
+                        TokiText(
                             line.text,
                             style = if (i == active) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
@@ -245,7 +246,7 @@ private fun LockScreenLyricsContent(player: PlayerController) {
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(
+                        TokiText(
                             song.name,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
@@ -253,7 +254,7 @@ private fun LockScreenLyricsContent(player: PlayerController) {
                             color = Color.White,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
+                        TokiText(
                             song.artistText,
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = fontFamilyForText(song.artistText),
@@ -280,7 +281,7 @@ private fun LockScreenLyricsContent(player: PlayerController) {
                 val duration = if (state.durationMs > 0) state.durationMs else song.durationMs
                 val fraction = if (duration > 0) (posMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(formatDuration(posMs), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f))
+                    TokiText(formatDuration(posMs), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f))
                     Spacer(Modifier.width(10.dp))
                     BoxWithConstraints(Modifier.weight(1f).height(20.dp)) {
                         val trackW = maxWidth
@@ -299,7 +300,7 @@ private fun LockScreenLyricsContent(player: PlayerController) {
                         )
                     }
                     Spacer(Modifier.width(10.dp))
-                    Text(formatDuration(duration), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f))
+                    TokiText(formatDuration(duration), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.75f))
                 }
             }
         }

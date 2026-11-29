@@ -165,6 +165,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.tokimusic.app.ui.components.TokiText
 
 // 本轮（0127）第 6 条：「个性化」改名「设计」、「Toki 账号」改名「账号」
 // （枚举名保持 Personalize / Account 不动，只改显示名；账号带 beta 徽章，
@@ -696,7 +697,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                 }
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(
+                    TokiText(
                         customDisplayName.ifBlank { profile?.nickname ?: stringResource(R.string.settings_not_logged_in) },
                         style = MaterialTheme.typography.headlineSmall,
                     )
@@ -704,7 +705,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                     // 下方编辑区已有 User/ID 两栏，头像旁只留昵称；
                     // 未登录时保留扫码登录提示行。
                     if (profile == null) {
-                        Text(
+                        TokiText(
                             stringResource(R.string.settings_login_hint_qr),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -738,14 +739,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                     OutlinedTextField(
                         value = nameDraft,
                         onValueChange = { nameDraft = it },
-                        label = { Text("User") },
+                        label = { TokiText("User") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = idDraft,
                         onValueChange = { idDraft = it },
-                        label = { Text("ID") },
+                        label = { TokiText("ID") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -761,7 +762,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                                 editing = false
                             },
                             Modifier.height(56.dp),
-                        ) { Text(stringResource(R.string.settings_save)) }
+                        ) { TokiText(stringResource(R.string.settings_save)) }
                         OutlinedButton(
                             onClick = {
                                 nameDraft = customDisplayName.ifBlank { profile?.nickname ?: "" }
@@ -770,13 +771,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
                                 editing = false
                             },
                             Modifier.height(56.dp),
-                        ) { Text(stringResource(R.string.common_cancel)) }
+                        ) { TokiText(stringResource(R.string.common_cancel)) }
                     }
                 }
             }
             if (profile == null) {
                 Button(onClick = { onShowLogin(true) }, Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp).height(56.dp)) {
-                    Text(stringResource(R.string.settings_qr_login))
+                    TokiText(stringResource(R.string.settings_qr_login))
                 }
             }
         }
@@ -858,7 +859,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mainAccountSections(
             shape = MaterialTheme.shapes.extraLarge,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
         ) {
-            Text(
+            TokiText(
                 stringResource(R.string.login_expired_qr),
                 Modifier.padding(24.dp),
                 style = MaterialTheme.typography.bodyMedium,
@@ -942,7 +943,7 @@ private fun SubRow(
             Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 24.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            TokiText(title, style = MaterialTheme.typography.titleMedium)
             if (badge != null) {
                 BetaBadge(Modifier.padding(start = 8.dp))
             }
@@ -964,7 +965,7 @@ private fun BetaBadge(modifier: Modifier = Modifier) {
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
-        Text(
+        TokiText(
             "beta",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1053,7 +1054,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.achievementsSection(
 ) {
     item {
         // 0.1.16 第 2 条：标题不再自带上下边距——组间 12dp 由 spacedBy 给。
-        Text(stringResource(R.string.settings_join_days), Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.titleMedium)
+        TokiText(stringResource(R.string.settings_join_days), Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.titleMedium)
     }
     item {
         val entries = joinedDaysEntries(
@@ -1066,7 +1067,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.achievementsSection(
         // 0.1.17 第 8 项：成就单独两列展示，不需要外框——包着两列
         // 勋章卡的 SettingsSubCard 去掉，勋章卡本身（20dp 圆角卡）保留。
         if (entries.isEmpty()) {
-            Text(
+            TokiText(
                 stringResource(R.string.settings_join_days_login_hint),
                 Modifier.padding(horizontal = 4.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1109,18 +1110,18 @@ private fun androidx.compose.foundation.lazy.LazyListScope.achievementsSection(
             ) {
                 Column {
                     if (detail.description.isNotBlank()) {
-                        Text(detail.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TokiText(detail.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
                     }
-                    Text(stringResource(R.string.settings_achievement_progress, detail.progressText), style = MaterialTheme.typography.bodyLarge)
+                    TokiText(stringResource(R.string.settings_achievement_progress, detail.progressText), style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.height(4.dp))
-                    Text(stringResource(R.string.settings_achievement_status, detail.statusText), style = MaterialTheme.typography.bodyLarge)
+                    TokiText(stringResource(R.string.settings_achievement_status, detail.statusText), style = MaterialTheme.typography.bodyLarge)
                 }
             }
         }
     }
     item {
-        Text(
+        TokiText(
             stringResource(R.string.settings_more_achievements),
             Modifier.padding(horizontal = 4.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1154,14 +1155,14 @@ private fun JoinedDayMedalCard(entry: JoinedDayEntry, modifier: Modifier = Modif
                 )
             }
             Spacer(Modifier.height(12.dp))
-            Text(
+            TokiText(
                 entry.label,
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(4.dp))
-            Text(
+            TokiText(
                 entry.days?.let { stringResource(R.string.settings_joined_days, it) } ?: stringResource(R.string.settings_joined_days_unknown),
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1205,7 +1206,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: Ap
         var scrobble by remember { mutableStateOf(vm.store.scrobbleEnabled) }
         SettingsSubCard(onClick = { val nv = !scrobble; scrobble = nv; vm.store.scrobbleEnabled = nv }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.settings_scrobble), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                TokiText(stringResource(R.string.settings_scrobble), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Switch(
                     checked = scrobble,
                     onCheckedChange = { scrobble = it; vm.store.scrobbleEnabled = it },
@@ -1214,7 +1215,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: Ap
         }
     }
     item {
-        Text(
+        TokiText(
             stringResource(R.string.settings_scrobble_desc),
             Modifier.padding(horizontal = 4.dp),
             style = MaterialTheme.typography.bodySmall,
@@ -1238,7 +1239,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: Ap
                 Modifier.fillMaxWidth().height(64.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                TokiText(
                     stringResource(R.string.settings_algo),
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyLarge,
@@ -1253,7 +1254,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: Ap
         }
     }
     item {
-        Text(
+        TokiText(
             stringResource(R.string.settings_algo_desc),
             Modifier.padding(horizontal = 4.dp),
             style = MaterialTheme.typography.bodySmall,
@@ -1270,7 +1271,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: Ap
         var checkOnLaunch by remember { mutableStateOf(vm.store.checkUpdateOnLaunch) }
         SettingsSubCard(onClick = { val nv = !checkOnLaunch; checkOnLaunch = nv; vm.store.checkUpdateOnLaunch = nv }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.settings_check_update_on_start), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                TokiText(stringResource(R.string.settings_check_update_on_start), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Switch(
                     checked = checkOnLaunch,
                     onCheckedChange = { checkOnLaunch = it; vm.store.checkUpdateOnLaunch = it },
@@ -1279,7 +1280,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.generalSection(vm: Ap
         }
     }
     item {
-        Text(
+        TokiText(
             stringResource(R.string.settings_check_update_on_start_desc),
             Modifier.padding(horizontal = 4.dp),
             style = MaterialTheme.typography.bodySmall,
@@ -1367,13 +1368,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
             // 0.1.13 第 20 项：二级页每行都有底色（SettingsSubCard）。
             SettingsSubCard(SegmentPosition.First, onClick = { onTheme(theme.copy(lightMode = !theme.lightMode)) }) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.settings_light_mode), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    TokiText(stringResource(R.string.settings_light_mode), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     Switch(checked = theme.lightMode, onCheckedChange = { onTheme(theme.copy(lightMode = it)) })
                 }
             }
             SettingsSubCard(SegmentPosition.Last, onClick = { onTheme(theme.copy(reduceMotion = !theme.reduceMotion)) }) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.settings_reduce_motion), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    TokiText(stringResource(R.string.settings_reduce_motion), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     Switch(checked = theme.reduceMotion, onCheckedChange = { onTheme(theme.copy(reduceMotion = it)) })
                 }
             }
@@ -1398,8 +1399,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
                     Modifier.fillMaxWidth().height(64.dp).clickable { languageMenuOpen = true },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(R.string.settings_language), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Text(currentLabel, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TokiText(stringResource(R.string.settings_language), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    TokiText(currentLabel, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Icon(
                         Icons.Rounded.ArrowDropDown,
                         contentDescription = null,
@@ -1409,7 +1410,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.personalizeSection(
                 DropdownMenu(expanded = languageMenuOpen, onDismissRequest = { languageMenuOpen = false }) {
                     AppLocale.OPTIONS.forEach { (tag, label) ->
                         DropdownMenuItem(
-                            text = { Text(label) },
+                            text = { TokiText(label) },
                             onClick = {
                                 languageMenuOpen = false
                                 language = tag
@@ -1433,7 +1434,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.audioSection(
     val options = listOf("standard", "higher", "exhigh", "lossless")
     item {
         // 0.1.16 第 2 条：标题不再自带上下边距——组间 12dp 由 spacedBy 给。
-        Text(
+        TokiText(
             stringResource(R.string.settings_play_quality),
             Modifier.padding(horizontal = 4.dp),
             style = MaterialTheme.typography.titleLarge,
@@ -1459,14 +1460,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.audioSection(
                     ) {
                         RadioButton(selected = quality == key, onClick = { onQualityChange(key) })
                         Spacer(Modifier.width(8.dp))
-                        Text(label, style = MaterialTheme.typography.titleMedium)
+                        TokiText(label, style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }
         }
     }
     item {
-        Text(
+        TokiText(
             stringResource(R.string.settings_quality_lossless_note),
             Modifier.padding(horizontal = 4.dp),
             style = MaterialTheme.typography.bodySmall,
@@ -1484,7 +1485,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.audioSection(
             vm.player.setSpatialAudio(nv)
         }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.settings_spatial_audio), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                TokiText(stringResource(R.string.settings_spatial_audio), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Switch(
                     checked = spatialAudio,
                     onCheckedChange = {
@@ -1498,7 +1499,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.audioSection(
     }
     // 0.1.15 第 19 项：空间音频介绍移到卡片外（与无损说明同款式）。
     item {
-        Text(
+        TokiText(
             stringResource(R.string.settings_spatial_audio_note),
             Modifier.padding(horizontal = 4.dp),
             style = MaterialTheme.typography.bodySmall,
@@ -1520,8 +1521,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storageSection(vm: Ap
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             SettingsSubCard(SegmentPosition.First) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.settings_storage_total), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Text(
+                    TokiText(stringResource(R.string.settings_storage_total), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    TokiText(
                         stats?.let { formatFileSize(it.totalBytes) } ?: stringResource(R.string.settings_computing),
                         style = MaterialTheme.typography.titleMedium,
                     )
@@ -1529,14 +1530,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storageSection(vm: Ap
             }
             SettingsSubCard(SegmentPosition.Middle) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.settings_cache), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Text(
+                    TokiText(stringResource(R.string.settings_cache), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    TokiText(
                         stats?.let { formatFileSize(it.cacheBytes) } ?: "—",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(12.dp))
-                    TextButton(onClick = { vm.clearCache() }) { Text(stringResource(R.string.settings_clear_cache)) }
+                    TextButton(onClick = { vm.clearCache() }) { TokiText(stringResource(R.string.settings_clear_cache)) }
                 }
             }
             for (bucket in LocalBucket.entries) {
@@ -1545,8 +1546,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storageSection(vm: Ap
                     if (bucket == LocalBucket.DOWNLOAD) SegmentPosition.Last else SegmentPosition.Middle,
                 ) {
                     Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(bucket.displayName(), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        Text(
+                        TokiText(bucket.displayName(), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        TokiText(
                             bucketStats?.let { stringResource(R.string.settings_storage_bucket, it.count, formatFileSize(it.bytes)) } ?: stringResource(R.string.settings_computing),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1557,7 +1558,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storageSection(vm: Ap
         }
     }
     item {
-        Text(
+        TokiText(
             stringResource(R.string.settings_storage_note),
             Modifier.padding(horizontal = 4.dp),
             style = MaterialTheme.typography.bodySmall,
@@ -1580,7 +1581,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
             // 0.1.17 第 8 项：歌词字体入口已删（歌词默认 Inter），本组只剩两张卡。
             SettingsSubCard(SegmentPosition.First, onClick = { val nv = !showTranslation; showTranslation = nv; vm.store.showTranslation = nv }) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.settings_lyric_translation), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    TokiText(stringResource(R.string.settings_lyric_translation), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     Switch(
                         checked = showTranslation,
                         onCheckedChange = { showTranslation = it; vm.store.showTranslation = it },
@@ -1593,7 +1594,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
             // 0.1.15 第 21 项：歌词组末项。
             SettingsSubCard(SegmentPosition.Last, onClick = { val nv = !showRomaji; showRomaji = nv; vm.store.showRomaji = nv }) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.settings_lyric_romaji), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    TokiText(stringResource(R.string.settings_lyric_romaji), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     Switch(
                         checked = showRomaji,
                         onCheckedChange = { showRomaji = it; vm.store.showRomaji = it },
@@ -1610,7 +1611,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
         var liveLyrics by remember { mutableStateOf(vm.store.liveLyricsEnabled) }
         SettingsSubCard(onClick = { val nv = !liveLyrics; liveLyrics = nv; vm.store.liveLyricsEnabled = nv }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.settings_live_lyrics), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                TokiText(stringResource(R.string.settings_live_lyrics), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Switch(
                     checked = liveLyrics,
                     onCheckedChange = { liveLyrics = it; vm.store.liveLyricsEnabled = it },
@@ -1619,7 +1620,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
         }
     }
     item {
-        Text(
+        TokiText(
             stringResource(R.string.settings_live_lyrics_desc),
             Modifier.padding(horizontal = 4.dp),
             style = MaterialTheme.typography.bodySmall,
@@ -1634,7 +1635,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
         var lockScreenLyrics by remember { mutableStateOf(vm.store.lockScreenLyricsEnabled) }
         SettingsSubCard(onClick = { val nv = !lockScreenLyrics; lockScreenLyrics = nv; vm.store.lockScreenLyricsEnabled = nv }) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.settings_lock_screen_lyrics), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                TokiText(stringResource(R.string.settings_lock_screen_lyrics), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Switch(
                     checked = lockScreenLyrics,
                     onCheckedChange = { lockScreenLyrics = it; vm.store.lockScreenLyricsEnabled = it },
@@ -1643,7 +1644,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.lyricsSection(vm: App
         }
     }
     item {
-        Text(
+        TokiText(
             stringResource(R.string.settings_lock_screen_lyrics_desc),
             Modifier.padding(horizontal = 4.dp),
             style = MaterialTheme.typography.bodySmall,
@@ -1736,7 +1737,7 @@ private fun FloatingLyricsSettingsCard(vm: AppViewModel) {
             onClick = { onToggleFloating(!enabled) },
         ) {
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.settings_floating_lyrics), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                TokiText(stringResource(R.string.settings_floating_lyrics), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Switch(
                     checked = enabled,
                     onCheckedChange = { want -> onToggleFloating(want) },
@@ -1744,7 +1745,7 @@ private fun FloatingLyricsSettingsCard(vm: AppViewModel) {
             }
         }
         if (permHint) {
-            Text(
+            TokiText(
                 stringResource(R.string.settings_floating_no_permission),
                 Modifier.padding(horizontal = 4.dp),
                 style = MaterialTheme.typography.bodySmall,
@@ -1755,22 +1756,22 @@ private fun FloatingLyricsSettingsCard(vm: AppViewModel) {
             SettingsSubCard(SegmentPosition.Last) {
                 // 颜色：白 / 黑两档。
                 Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.settings_floating_color), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    TokiText(stringResource(R.string.settings_floating_color), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     FilterChip(
                         selected = !black,
                         onClick = { black = false; vm.store.floatingLyricsBlack = false },
-                        label = { Text(stringResource(R.string.settings_color_white)) },
+                        label = { TokiText(stringResource(R.string.settings_color_white)) },
                     )
                     Spacer(Modifier.width(8.dp))
                     FilterChip(
                         selected = black,
                         onClick = { black = true; vm.store.floatingLyricsBlack = true },
-                        label = { Text(stringResource(R.string.settings_color_black)) },
+                        label = { TokiText(stringResource(R.string.settings_color_black)) },
                     )
                 }
                 // 大小：滑杆 12–28sp，松手落盘（预览实时跟随本地状态）。
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.settings_floating_size), style = MaterialTheme.typography.bodyLarge)
+                    TokiText(stringResource(R.string.settings_floating_size), style = MaterialTheme.typography.bodyLarge)
                     Slider(
                         value = sizeSp,
                         onValueChange = { sizeSp = it },
@@ -1778,13 +1779,13 @@ private fun FloatingLyricsSettingsCard(vm: AppViewModel) {
                         valueRange = FLOATING_LYRICS_MIN_TEXT_SP..FLOATING_LYRICS_MAX_TEXT_SP,
                         modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
                     )
-                    Text(
+                    TokiText(
                         "${sizeSp.toInt()}sp",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(
+                TokiText(
                     stringResource(R.string.settings_floating_position_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1813,7 +1814,7 @@ private fun FloatingLyricsSettingsCard(vm: AppViewModel) {
                         },
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    Text(
+                    TokiText(
                         stringResource(R.string.settings_floating_preview),
                         Modifier.offset(x = maxWidth / 2 * horizontalFraction, y = 140.dp * topFraction),
                         color = if (black) Color.Black else Color.White,
@@ -1849,12 +1850,12 @@ fun LoginDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     ) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             val bitmap = remember(img) { runCatching { val raw = img.substringAfter("base64,", img); if (raw.isBlank()) null else Base64.decode(raw, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }.getOrNull() }
-            if (bitmap != null) androidx.compose.foundation.Image(bitmap, stringResource(R.string.settings_qr_code), Modifier.size(200.dp)) else Text(stringResource(R.string.settings_qr_generating))
+            if (bitmap != null) androidx.compose.foundation.Image(bitmap, stringResource(R.string.settings_qr_code), Modifier.size(200.dp)) else TokiText(stringResource(R.string.settings_qr_generating))
             if (qrError != null) {
-                Text(qrError!!, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                FilledTonalButton(onClick = { vm.startQrLogin() }, Modifier.height(56.dp).padding(top = 12.dp)) { Text(stringResource(R.string.settings_qr_regenerate)) }
+                TokiText(qrError!!, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                FilledTonalButton(onClick = { vm.startQrLogin() }, Modifier.height(56.dp).padding(top = 12.dp)) { TokiText(stringResource(R.string.settings_qr_regenerate)) }
             } else {
-                Text(when (qr?.code) { 801 -> stringResource(R.string.settings_qr_waiting); 802 -> stringResource(R.string.settings_qr_scanned); 803 -> stringResource(R.string.settings_login_success); 800 -> stringResource(R.string.settings_qr_expired_regenerating); else -> stringResource(R.string.settings_qr_use_app) }, Modifier.padding(top = 12.dp))
+                TokiText(when (qr?.code) { 801 -> stringResource(R.string.settings_qr_waiting); 802 -> stringResource(R.string.settings_qr_scanned); 803 -> stringResource(R.string.settings_login_success); 800 -> stringResource(R.string.settings_qr_expired_regenerating); else -> stringResource(R.string.settings_qr_use_app) }, Modifier.padding(top = 12.dp))
             }
         }
     }
@@ -1903,8 +1904,8 @@ private fun SourceRow(
             }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
-                Text(name, style = MaterialTheme.typography.titleMedium)
-                Text(
+                TokiText(name, style = MaterialTheme.typography.titleMedium)
+                TokiText(
                     accountText ?: stringResource(R.string.settings_not_logged_in),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
@@ -1920,7 +1921,7 @@ private fun SourceRow(
             }
             Switch(checked = enabled, onCheckedChange = onToggle, enabled = !requiresLogin || loggedIn)
             if (!loggedIn && requiresLogin) {
-                TextButton(onClick = onLogin) { Text(stringResource(R.string.settings_login)) }
+                TextButton(onClick = onLogin) { TokiText(stringResource(R.string.settings_login)) }
             }
         }
     }
@@ -1961,7 +1962,7 @@ private fun SourceConfirmDialog(confirm: SourceConfirm, onDismiss: () -> Unit, o
         onConfirm = onConfirm,
         confirmDestructive = isLogout,
     ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium)
+        TokiText(text, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -2002,8 +2003,8 @@ private fun QqSmsLoginDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { vm.qqSmsPhone.value = it.filter { c -> c.isDigit() }.take(11) },
-                    label = { Text(stringResource(R.string.settings_phone)) },
-                    placeholder = { Text(stringResource(R.string.settings_phone_hint)) },
+                    label = { TokiText(stringResource(R.string.settings_phone)) },
+                    placeholder = { TokiText(stringResource(R.string.settings_phone_hint)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -2012,7 +2013,7 @@ private fun QqSmsLoginDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                     OutlinedTextField(
                         value = code,
                         onValueChange = { vm.qqSmsCode.value = it.filter { c -> c.isDigit() }.take(6) },
-                        label = { Text(stringResource(R.string.settings_sms_code)) },
+                        label = { TokiText(stringResource(R.string.settings_sms_code)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         enabled = sent,
@@ -2022,10 +2023,10 @@ private fun QqSmsLoginDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                         onClick = { vm.sendQqSmsCode() },
                         enabled = countdown == 0,
                         modifier = Modifier.height(56.dp),
-                    ) { Text(if (countdown > 0) stringResource(R.string.settings_sms_resend_after, countdown) else if (sent) stringResource(R.string.settings_sms_resend) else stringResource(R.string.settings_sms_send)) }
+                    ) { TokiText(if (countdown > 0) stringResource(R.string.settings_sms_resend_after, countdown) else if (sent) stringResource(R.string.settings_sms_resend) else stringResource(R.string.settings_sms_send)) }
                 }
-                Text(stringResource(R.string.settings_sms_phone_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (smsError != null) Text(smsError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                TokiText(stringResource(R.string.settings_sms_phone_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (smsError != null) TokiText(smsError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
     }
     if (captchaUrl != null) CaptchaWebViewDialog(captchaUrl!!, onDismiss = { vm.qqSmsCaptchaUrl.value = null })
@@ -2043,7 +2044,7 @@ private fun CaptchaWebViewDialog(url: String, onDismiss: () -> Unit) {
         dismissText = stringResource(R.string.settings_close),
     ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.settings_captcha_hint), style = MaterialTheme.typography.bodyMedium)
+                TokiText(stringResource(R.string.settings_captcha_hint), style = MaterialTheme.typography.bodyMedium)
                 AndroidView(
                     factory = { ctx ->
                         WebView(ctx).apply {

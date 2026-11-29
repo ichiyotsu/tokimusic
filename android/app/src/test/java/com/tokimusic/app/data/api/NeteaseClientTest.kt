@@ -510,6 +510,31 @@ class NeteaseClientTest {
         assertEquals(7, server.requestCount)
     }
 
+    // 本轮（0132）第 1 条：试听片段不能短路回退链——第一个路由只给
+    // 试听、第二个路由给完整版时必须返回完整版（旧实现返回试听片段，
+    // 播放器播几秒流结束就自动切下一首）。
+    @Test
+    fun songUrlPrefersFullUrlWhenEarlierRouteIsTrialOnly() = runBlocking {
+        server.enqueue(json("""{"code":200,"data":[{"id":1,"url":"https://example.com/trial.mp3","fee":1,"freeTrialInfo":{"start":0,"end":30}}]}"""))
+        server.enqueue(json("""{"code":200,"data":[{"id":1,"url":"https://example.com/full.mp3","fee":1}]}"""))
+        val result = client.songUrl(1)
+        assertEquals("https://example.com/full.mp3", result.url)
+        assertTrue(!result.isTrial)
+        assertEquals(2, server.requestCount)
+    }
+
+    // 全部路由都只有试听时返回试听结果（isTrial=true），由调用方按
+    // 「仅提供试听」拦下——不抛错、不当完整地址。
+    @Test
+    fun songUrlReturnsTrialWhenEveryRouteIsTrialOnly() = runBlocking {
+        repeat(7) { server.enqueue(json("""{"code":200,"data":[{"id":1,"url":"https://example.com/trial.mp3","fee":1,"freeTrialInfo":{"start":0,"end":30}}]}""")) }
+        val result = client.songUrl(1)
+        assertEquals("https://example.com/trial.mp3", result.url)
+        assertTrue(result.isTrial)
+        assertEquals(30, result.freeTrialEndSec)
+        assertEquals(7, server.requestCount)
+    }
+
     @Test
     fun lyricFallsBackWhenNewIsEmpty() = runBlocking {
         server.enqueue(json("""{"code":-460}"""))

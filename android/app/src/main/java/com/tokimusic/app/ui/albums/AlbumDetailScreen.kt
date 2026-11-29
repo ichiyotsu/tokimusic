@@ -58,6 +58,7 @@ import com.tokimusic.app.ui.theme.tokiPageColor
 import com.tokimusic.app.ui.theme.TokiPlayKey
 import com.tokimusic.app.ui.theme.TokiPlayKeyIcon
 import com.tokimusic.app.ui.theme.rememberCoverColors
+import com.tokimusic.app.ui.components.TokiText
 
 /**
  * 专辑详情页（第三轮第 12 项，用户定：歌手页专辑行点进专辑详情页）：
@@ -153,9 +154,9 @@ fun AlbumDetailScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(stringResource(R.string.album_load_failed), style = MaterialTheme.typography.titleMedium, color = Color.White)
-                        Text(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
-                        FilledTonalButton(onClick = { reloadKey++ }, Modifier.height(56.dp)) { Text(stringResource(R.string.common_retry)) }
+                        TokiText(stringResource(R.string.album_load_failed), style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        TokiText(stringResource(R.string.common_check_network_retry), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
+                        FilledTonalButton(onClick = { reloadKey++ }, Modifier.height(56.dp)) { TokiText(stringResource(R.string.common_retry)) }
                     }
                 } else {
                     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomPadding)) {
@@ -175,7 +176,7 @@ fun AlbumDetailScreen(
                                 } else null
                                 val artistClickable = if (isQq) qqArtistMidForTap != null else albumArtistId != null
                                 if (album.artistText.isNotBlank()) {
-                                    Text(
+                                    TokiText(
                                         album.artistText,
                                         style = MaterialTheme.typography.titleSmall,
                                         color = coverColors.onCoverTextDim(),
@@ -193,7 +194,7 @@ fun AlbumDetailScreen(
                                     )
                                     Spacer(Modifier.height(4.dp))
                                 }
-                                Text(
+                                TokiText(
                                     album.name,
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Bold,
@@ -219,7 +220,7 @@ fun AlbumDetailScreen(
                                         }
                                         Spacer(Modifier.width(16.dp))
                                     }
-                                    Text(
+                                    TokiText(
                                         stringResource(R.string.playlist_count_duration, count, formatTotalDurationMs(totalMs)),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = coverColors.onCoverTextDim(),
@@ -237,7 +238,7 @@ fun AlbumDetailScreen(
                         // （之前只有标题区，下方一片空白）。
                         if (detail != null && tracks.isEmpty()) {
                             item {
-                                Text(
+                                TokiText(
                                     stringResource(R.string.common_no_songs),
                                     Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                                     style = MaterialTheme.typography.bodyMedium,

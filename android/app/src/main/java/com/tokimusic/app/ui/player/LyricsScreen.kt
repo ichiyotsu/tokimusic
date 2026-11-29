@@ -58,6 +58,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tokimusic.app.data.lyric.LyricLine
@@ -74,6 +75,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.tokimusic.app.ui.components.TokiText
 
 /**
  * Immersive lyrics — LEFT-ALIGNED on purpose (TokiMusic spec, unlike centred
@@ -126,6 +128,10 @@ import kotlin.math.roundToInt
     // 第五轮第 17 项：沉浸式——控制区已隐藏，歌词区撑满全屏；
     // “回到当前行”按钮一并弹到最底（底部边距 4dp → 16dp，做动画）。
     immersive: Boolean = false,
+    // 本轮（0132）第 5 条：按钮底边距覆盖（非空时替代沉浸/非沉浸的
+    // 4/16dp）。Pad 播放器传 24dp——按钮右距 = 歌词区横向边距 24dp
+    // + end 0dp，底距同为 24dp，两距相等（用户口径）。
+    focusButtonBottom: Dp? = null,
     // 0.1.13 第 3 项（发热）：暂停时逐字轮询降频用。
     isPlaying: Boolean = true,
     // 0.1.15 第 6 项：逐字时序偏移（毫秒）——逐字高亮与播放之间的时间
@@ -140,7 +146,7 @@ import kotlin.math.roundToInt
     val scheme = MaterialTheme.motionScheme
     if (lines.isEmpty()) {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.lyrics_empty), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = fontFamily, color = dimColor)
+            TokiText(stringResource(R.string.lyrics_empty), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = fontFamily, color = dimColor)
         }
         return
     }
@@ -343,7 +349,7 @@ import kotlin.math.roundToInt
         // 到 More 的 12dp 间距对齐。
         if (userBrowsing && active >= 0) {
             val backToCurrentBottom by animateDpAsState(
-                targetValue = if (immersive) 16.dp else 4.dp,
+                targetValue = focusButtonBottom ?: if (immersive) 16.dp else 4.dp,
                 animationSpec = scheme.defaultSpatialSpec(),
                 label = "backToCurrentBottom",
             )
@@ -650,7 +656,7 @@ private fun LyricLineRow(
                 // 当前行（上方双层逐字分支，按视觉段量测）允许折成
                 // 两行。行高仍按 28sp 单行排版，与当前行首段同高，
                 // 激活切换时行距口径不变。
-                Text(
+                TokiText(
                     line.text,
                     textAlign = TextAlign.Start,
                     style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp),
@@ -673,7 +679,7 @@ private fun LyricLineRow(
             // 本来就会收掉/撑开那行，块间距只由主文本的 vertical padding 给。
             // 本轮（0128）第 21 条：罗马音/翻译行在非当前行同样不折行
             // （maxLines = 1 + 省略号）；当前行保持可折行。
-            if (showRomaji && !line.romaji.isNullOrBlank()) Text(
+            if (showRomaji && !line.romaji.isNullOrBlank()) TokiText(
                 line.romaji!!,
                 textAlign = TextAlign.Start,
                 style = MaterialTheme.typography.bodyLarge,
@@ -687,7 +693,7 @@ private fun LyricLineRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (showTranslation && !line.translation.isNullOrBlank()) Text(
+            if (showTranslation && !line.translation.isNullOrBlank()) TokiText(
                 line.translation!!,
                 textAlign = TextAlign.Start,
                 style = MaterialTheme.typography.bodyLarge,
@@ -750,7 +756,7 @@ private fun SungSegmentText(
         )
     }
     Box(Modifier.fillMaxWidth()) {
-        Text(text, textAlign = TextAlign.Start, style = style, fontWeight = FontWeight.Bold, fontFamily = fontFamily, color = textColor.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth(), onTextLayout = onTextLayout)
-        Text(text, textAlign = TextAlign.Start, style = style.copy(brush = sungBrush), fontWeight = FontWeight.Bold, fontFamily = fontFamily, modifier = Modifier.fillMaxWidth())
+        TokiText(text, textAlign = TextAlign.Start, style = style, fontWeight = FontWeight.Bold, fontFamily = fontFamily, color = textColor.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth(), onTextLayout = onTextLayout)
+        TokiText(text, textAlign = TextAlign.Start, style = style.copy(brush = sungBrush), fontWeight = FontWeight.Bold, fontFamily = fontFamily, modifier = Modifier.fillMaxWidth())
     }
 }

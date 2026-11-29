@@ -93,6 +93,17 @@ fun DetailScaffold(
     // 本轮（0130）第 3 条：Pad 布局——左列（4）固定放封面 + 标题块，
     // 右列（6）放歌曲列表独立滚动；手机（false）走原单列折叠封面。
     pad: Boolean = false,
+    // 本轮（0132）第 3 条：Pad 两列权重可调——普通详情 4:6；三栏
+    // 主从（外层已占 2 份主栏）时传 3:5，合成全页 2:3:5。
+    padInfoWeight: Float = 4f,
+    padListWeight: Float = 6f,
+    // 本轮（0132）第 3 条 a：Pad 列表顶部内边距——列表第一行必须从
+    // 悬浮顶栏（含右端收藏钮）下方开始；旧实现 Pad 列表只有底部
+    // 内边距，首行滑进顶栏玻璃下面被收藏钮压住。调用方传顶栏高。
+    padListTopPadding: Dp = 0.dp,
+    // 本轮（0132）第 3 条 b：Pad 信息列顶部可选动作位（三栏主栏
+    // 收起时放「展开主栏」钮）；null 不渲染，手机不渲染。
+    padInfoTopAction: (@Composable () -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     // Pad 下标题常驻左列、永不滚出，悬浮标题不触发。
@@ -104,6 +115,12 @@ fun DetailScaffold(
         ),
     ) {
         val coverHeight = maxHeight * COLLAPSING_COVER_FRACTION
+        // 本轮（0132）第 14 条 (3)：Pad 信息栏封面高 = 板块高一半、
+        // 标题取色位置随之移到一半处（在 BoxWithConstraints 作用域
+        // 先算成局部值——嵌套 Column 里直接引 maxHeight 会撞 DSL
+        // 作用域限制）。
+        val padCoverHeight = maxHeight * 0.5f
+        val padTitleFraction = (maxHeight * 0.5f + 82.dp) / maxHeight
         // 本轮第 10 条：封面下缘淡出终点 = 整页渐变在封面底边高度
         //（COLLAPSING_COVER_FRACTION）处的真实颜色，两页统一。
         val coverFadeTo = com.tokimusic.app.ui.theme.detailGradientColorAt(
@@ -124,17 +141,29 @@ fun DetailScaffold(
             // 播放控制、时长统计、介绍）在封面下方同列固定；右列是
             // 歌曲列表，独立滚动，底部淡出保留。整页渐变背景不变。
             Row(Modifier.fillMaxSize()) {
-                Column(Modifier.weight(4f).fillMaxHeight()) {
-                    CollapsingCover(coverUrl, coverName, coverHeight, coverFadeTo)
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                        titleBlock(titleFraction)
+                Box(Modifier.weight(padInfoWeight).fillMaxHeight()) {
+                    Column(Modifier.fillMaxSize()) {
+                        // 本轮（0132）第 14 条 (3)：Pad 信息栏封面高 =
+                        // 板块高的一半（padCoverHeight），不再用手机的
+                        // 1/3 口径；淡出色与标题取色位置按 0.5 处算。
+                        // 其余信息（标题块）在下半区自封面下缘起排布。
+                        val padCoverFadeTo = com.tokimusic.app.ui.theme.detailGradientColorAt(
+                            coverColors.top, coverColors.bottom, gradientBottom, 0.5f,
+                        )
+                        CollapsingCover(coverUrl, coverName, padCoverHeight, padCoverFadeTo)
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) {
+                            titleBlock(padTitleFraction)
+                        }
+                    }
+                    if (padInfoTopAction != null) {
+                        Box(Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 8.dp)) { padInfoTopAction() }
                     }
                 }
-                Box(Modifier.weight(6f).fillMaxHeight()) {
+                Box(Modifier.weight(padListWeight).fillMaxHeight()) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = bottomPadding),
+                        contentPadding = PaddingValues(top = padListTopPadding, bottom = bottomPadding),
                         content = listContent,
                     )
                     Box(
@@ -171,7 +200,7 @@ fun DetailScaffold(
 /** 详情页标题（两页共用）：headlineMedium 加粗、单行省略。 */
 @Composable
 fun DetailTitle(text: String, color: Color) {
-    Text(
+    TokiText(
         text, fontFamily = com.tokimusic.app.ui.theme.fontFamilyForText(text),
         style = MaterialTheme.typography.headlineMedium,
         fontWeight = FontWeight.Bold,
@@ -300,3 +329,17 @@ fun DetailPlayControls(
         }
     }
 }
+
+/**
+ * 歌手页 Pad 列表顶部内边距（本轮 0132 第 14 条 (1)(2)，纯函数，
+ * JVM 单测覆盖）：列表第一项是「歌曲 x/x · 专辑」pill 行——它要与
+ * 悬浮顶栏右端的关注钮同一行垂直居中，而歌曲行从关注钮以下开始。
+ * 几何：顶栏内容行高 64dp、56dp 玻璃钮居中（钮心 = 状态栏高 + 32，
+ * 钮底 = 状态栏高 + 60）；pill 高 40dp、项上下 padding 各 8dp
+ * （pill 心 = 列表顶 + 28，pill 项底 = 列表顶 + 56）。传入的
+ * topPadding = 状态栏高 + 64，故列表顶取 topPadding − 60 时 pill
+ * 心与钮心同高，且第一行歌曲正好起于 topPadding − 4 = 钮底边。
+ * 歌单页无 pill 行，列表顶直接取 topPadding（首行在钮下方 4dp）。
+ */
+internal fun artistPillListTopPaddingDp(topPaddingDp: Float): Float =
+    maxOf(0f, topPaddingDp - 60f)

@@ -279,7 +279,15 @@ class NeteaseClient(
             throw ApiException(ApiErrorKind.Unreachable, message = e.message)
         }
         res.use {
-            val respBody = it.body?.string().orEmpty()
+            // 本轮（0132）第 2 条：读响应体时的 IOException 与连接阶段
+            // 同等对待——旧实现只包了 newCall().execute()，读体失败抛
+            // 原始 IOException，VM 把它映射成「二维码生成失败」之类的
+            // 误导文案。统一归 Unreachable，文案才诚实。
+            val respBody = try {
+                it.body?.string().orEmpty()
+            } catch (e: IOException) {
+                throw ApiException(ApiErrorKind.Unreachable, message = e.message)
+            }
             val setCookies = it.headers("Set-Cookie").mapNotNull { parseSetCookie(it) }
             if (setCookies.isNotEmpty()) {
                 cookies.merge(setCookies)
@@ -626,10 +634,21 @@ class NeteaseClient(
         // classic /song/url (weapi, bitrate ladder). A blank URL means no
         // playable copy at that level (no copyright / VIP), not a network
         // error — that result is kept and returned at the end.
+        // 本轮（0132）第 1 条：带 freeTrialInfo 的 URL 同理不是完整
+        // 地址——只是试听片段，记作兜底继续找完整版（见 trialFallback）。
         var sawRateLimit = false
         var last = SongUrlResult(null)
+        // 本轮（0132）第 1 条：试听结果（freeTrialInfo 非空）只是兜底，
+        // 不能像完整地址一样短路回退链——不同 level 的权利待遇不同
+        // （如 standard 完整、lossless 仅试听，或反之），先试听后完整
+        // 时旧实现直接把试听片段当整首歌交给播放器：片段播完（数秒
+        // 到 30 秒）流自然结束，Media3 顺延下一首，就是用户报的
+        // 「播几秒自动切歌」（登录但非 VIP 时 fee 歌全中）。第一个
+        // 试听结果记在这里，所有路由试完仍无完整地址才返回它，
+        // 由调用方按「仅提供试听」处理，不得当完整歌曲播放。
+        var trialFallback: SongUrlResult? = null
 
-        // One attempt: false = no playable URL from this route, keep going.
+        // One attempt: true = a FULL (non-trial) playable URL was found.
         suspend fun attempt(crypto: Crypto, uri: String, data: JSONObject): Boolean {
             val body = try {
                 post(uri, data, crypto).body
@@ -646,7 +665,12 @@ class NeteaseClient(
             val trialEnd = d.optJSONObject("freeTrialInfo")?.optInt("end")
                 ?: d.optJSONObject("freeTrialPrivilege")?.optInt("end") ?: 0
             last = SongUrlResult(url, fee, trialEnd)
-            return url != null
+            if (url == null) return false
+            if (last.isTrial) {
+                if (trialFallback == null) trialFallback = last
+                return false
+            }
+            return true
         }
 
         // 音质偏好决定先试哪个 level；standard 保持原来的顺序（现有单测依赖它）。
@@ -666,6 +690,10 @@ class NeteaseClient(
         }
         if (attempt(Crypto.WEAPI, "/api/song/enhance/player/url",
                 obj("ids" to "[$id]", "br" to 999000))) return last
+        // 本轮（0132）第 1 条：只有试听时返回试听结果（调用方会按
+        // 「仅提供试听」拦下，不当完整歌曲播）；试听是网易给出的
+        // 明确答复，比 -460 的限流结论更具体，故优先于抛错。
+        trialFallback?.let { return it }
         // Every route answered -460 (or HTTP 460/503): say so, instead of
         // blaming the song's copyright — the UI already maps RateLimited
         // to "请求太频繁，被网易暂时限制了，稍后再试".

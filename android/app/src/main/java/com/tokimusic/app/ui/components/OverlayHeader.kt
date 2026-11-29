@@ -166,7 +166,7 @@ fun OverlayTitleHeader(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
+                        TokiText(
                             currentTitle,
                             modifier = Modifier.weight(1f, fill = false),
                             style = MaterialTheme.typography.headlineMedium,
@@ -181,7 +181,7 @@ fun OverlayTitleHeader(
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                     .padding(horizontal = 6.dp, vertical = 2.dp),
                             ) {
-                                Text(
+                                TokiText(
                                     titleBadge,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
