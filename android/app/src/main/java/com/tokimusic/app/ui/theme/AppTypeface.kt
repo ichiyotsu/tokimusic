@@ -80,6 +80,33 @@ import com.tokimusic.app.R
  *   链完全不动。接入点：SongRow 标题/副标题、PlaylistCard 名、
  *   DetailTitle、歌手页大标题、播放器/迷你播放器歌名歌手名、
  *   队列行、歌词原词行（逐行判定；翻译/罗马音行各自判定）。
+ *
+ * 本轮（0131）中文粗体/歌手字体根因与修复（用户真机截图：主页
+ * 推荐新歌列表里拉丁歌名是粗体、中文歌名却是常规字重，歌手行
+ * 字体还与全 App 不一致）：机制与 0.1.17 第 2 项的字节码结论同
+ * 一条——AndroidFontListTypeface 对 Bold 请求取族内顺序第一个
+ * 精确字重匹配（firstOrNull）作整段原生 Typeface。中文文本经
+ * fontFamilyForText 时旧判定落 DEFAULT 返回 null，Text 回落主
+ * 题 InterFamily，Inter 条目排在 CJK 之前 → 原生 Typeface 永远
+ * 是 Inter（400 + 合成假粗体）；汉字不在 Inter 里，只能走系统
+ * 回退（三星系统 CJK，常规字重、字形与苹方明显不同）——小字号
+ * 下假粗体几乎看不出（中文歌名显得不粗），歌手行同理且字形差
+ * 异更显眼。包内 pingfang_bold.ttf 本来就是真粗体（轮廓即
+ * Bold，OS/2 标 400 是该文件元数据旧账，与渲染无关），缺的只
+ * 是路由：0.1.17 只给 PlaylistCard 一处传了 CjkBoldFamily 作默
+ * 认值，其余接入点全漏。本轮给判定加 CN 分支：含汉字（无假名
+ * 无谚文）→ CjkBoldFamily（苹方第一，firstOrNull 正好选中它，
+ * 与 PlaylistCard 既有正确路径同路），全部既有 fontFamilyForText
+ * 接入点（SongRow 标题/副标题、各详情页标题、播放器/迷你条/
+ * 队列/锁屏页、歌词原词行与中文翻译行、更多面板头部等）自动
+ * 生效；含少量拉丁文的中文标题整段走苹方（其拉丁字形），与
+ * PlaylistCard 0.1.17 起的既有口径一致。纯拉丁文本仍 DEFAULT
+ * 走 Inter，不动。主题排版直出的界面文案（节标题/设置行等，
+ * 不经 fontFamilyForText）仍是 InterFamily + 系统回退汉字 +
+ * 合成粗体——单 FontFamily 在 firstOrNull 机制下只能选出一个
+ * 原生 Typeface，没有既保 Inter 拉丁又保苹方汉字的族内排法，
+ * 且节标题等大字号下合成粗体读感即为粗体（用户截图的「推荐
+ * 新歌」标题未被报），本轮不动，如实记录。
  */
 /** CJK 回退链顺序（0.1.21 改回苹方第一，可单测）：苹方 → JP → KR。
  * 0.1.19 曾把 JP 子集排第一让日文假名默认走 JP，但子集不含一般汉字、
@@ -117,6 +144,25 @@ fun containsHangul(text: String): Boolean = text.any { ch ->
         c in 0xA960..0xA97F || c in 0xD7B0..0xD7FB || c in 0xFFA0..0xFFDC
 }
 
+/** 文本是否含汉字（本轮 0131 新增，纯函数可单测）：汉字统一表意
+ * 文字主区 U+4E00–9FFF、扩展 A U+3400–4DBF、兼容表意 U+F900–FAFF，
+ * 以及补充平面扩展 B U+20000–2A6DF、C–F U+2A700–2EBEF、G/H
+ * U+30000–3134F。按码位迭代（补充平面是代理对，逐 Char 会漏）。
+ * 只作 CN 分支的触发条件：判定顺序里假名、谚文都在它之前，
+ * 日语/韩语文本不会被汉字抢走（纯汉字日语名按 0.1.21 既有口径
+ * 本就走中文链，已知边界不变）。 */
+fun containsHan(text: String): Boolean {
+    var i = 0
+    while (i < text.length) {
+        val cp = Character.codePointAt(text, i)
+        if (cp in 0x3400..0x4DBF || cp in 0x4E00..0x9FFF || cp in 0xF900..0xFAFF ||
+            cp in 0x20000..0x2A6DF || cp in 0x2A700..0x2EBEF || cp in 0x30000..0x3134F
+        ) return true
+        i += Character.charCount(cp)
+    }
+    return false
+}
+
 /**
  * 韩语文本专用字体族（本轮 0128 第 20 条，与 JpBoldFamily 对称）：
  * 内置 Noto Sans KR（静态 Bold，包内既有文件）第一位——含谚文的
@@ -129,24 +175,31 @@ val KrBoldFamily: FontFamily = FontFamily(
 )
 
 /** 文本的字体判定结果（纯函数，单测覆盖判定本身，不碰 Font 构造）。 */
-enum class TextFontKind { JP, KR, DEFAULT }
+enum class TextFontKind { JP, KR, CN, DEFAULT }
 
-/** 按文本判定字体种类：含假名 → JP；否则含谚文 → KR；其余 DEFAULT。
- * 假名优先（与 0.1.21 既有口径一致；同含假名与谚文的文本极罕见）。 */
+/** 按文本判定字体种类：含假名 → JP；否则含谚文 → KR；否则含
+ * 汉字 → CN；其余 DEFAULT。假名优先（与 0.1.21 既有口径一致；
+ * 同含假名与谚文的文本极罕见）；谚文次之（韩语文本常夹汉字，
+ * 不能被 CN 抢）；汉字最后（本轮 0131 新增 CN 分支）。 */
 fun textFontKind(text: String): TextFontKind = when {
     containsKana(text) -> TextFontKind.JP
     containsHangul(text) -> TextFontKind.KR
+    containsHan(text) -> TextFontKind.CN
     else -> TextFontKind.DEFAULT
 }
 
-/** 按文本语言选字体（0.1.21；本轮 0128 第 20 条扩韩语）：含假名 →
- * JpBoldFamily；含谚文 → KrBoldFamily；否则返回 [default]
+/** 按文本语言选字体（0.1.21；0128 第 20 条扩韩语；本轮 0131 扩
+ * 中文）：含假名 → JpBoldFamily；含谚文 → KrBoldFamily；含汉字
+ * → CjkBoldFamily（苹方真粗体，覆盖 [default]——与 JP/KR 分支
+ * 同口径，调用处传的 InterFamily 等默认值对 CJK 文本本就解析
+ * 不出包内 CJK 文件，见文件头 0131 段）；否则返回 [default]
  * （null = 用调用处原本的主题字体）。渲染歌名/歌手名/歌单名/
- * 歌词原词行时统一经它取值——韩语覆盖自动落在全部既有接入点。 */
+ * 歌词原词行时统一经它取值——各语言覆盖自动落在全部既有接入点。 */
 fun fontFamilyForText(text: String, default: FontFamily? = null): FontFamily? =
     when (textFontKind(text)) {
         TextFontKind.JP -> JpBoldFamily
         TextFontKind.KR -> KrBoldFamily
+        TextFontKind.CN -> CjkBoldFamily
         TextFontKind.DEFAULT -> default
     }
 
