@@ -71,7 +71,7 @@
     <string name="settings_scrobble_desc">开启后，播放的歌曲会同步到你的 NeteaseMusic 听歌记录；仅上报该源的歌曲，需要先登录。</string>
     <string name="settings_algo_unavailable">算法推荐暂不可用</string>
     <string name="settings_algo">算法推荐</string>
-    <string name="settings_algo_desc">关闭时，推荐歌单与推荐新歌按音乐源的默认顺序；开启后，按你的听歌口味重新排序。播放记录只保存在本机（不上传），用于口味画像与音乐记忆；画像存内部存储、更新不丢，定期整理成月度汇总，不会无限增长。</string>
+    <string name="settings_algo_desc">关闭时，推荐歌单与推荐新歌按音乐源的默认顺序；开启后，按你的听歌口味重新排序。播放记录只保存在本机（不上传），用于口味画像与回顾歌单；画像存内部存储、更新不丢，定期整理成月度汇总，不会无限增长。</string>
     <string name="settings_check_update_on_start">启动时检查更新</string>
     <string name="settings_check_update_on_start_desc">每次打开软件时检查一次新版本；关闭后只在设置里手动检查。</string>
     <string name="settings_update_latest">已是最新版本</string>
@@ -184,9 +184,7 @@
     <string name="home_recommend_songs">推荐新歌</string>
     <string name="home_daily">每日推荐</string>
     <string name="home_radar">私人雷达</string>
-    <string name="home_memory">音乐记忆</string>
-    <string name="home_memory_empty_title">10\'26 音乐记忆</string>
-    <string name="home_no_play_records">暂无播放记录</string>
+    <string name="home_retrospective">回顾</string>
     <string name="home_connect_failed_netease">无法连接 NeteaseMusic</string>
     <string name="home_go_login">去登录</string>
     <string name="home_login_to_view">登录后查看</string>
@@ -196,7 +194,6 @@
     <string name="home_local_empty">本地暂无歌曲</string>
     <string name="home_local_rescan">重新扫描</string>
     <string name="home_device_song_count">%1$d 首 · Device</string>
-    <string name="home_memory_creator_count">%1$d 首 · TokiMusic</string>
     <string name="home_artist_separator">，</string>
     <string name="home_more_artists_suffix">等</string>
 
@@ -252,8 +249,9 @@
     <string name="level_rule_complete_title">整首听完奖励</string>
     <string name="level_rule_complete_desc">整首听完（播放达到 90%%）+%1$d 分/首</string>
     <string name="level_rule_complete_progress">今日已完成 %1$d 首 · +%2$d 分</string>
-    <string name="memory_cover_subtitle">音乐记忆 · %1$d月</string>
-    <string name="memory_playlist_name">%1$s 音乐记忆</string>
+    <string name="retrospective_cover_subtitle">回顾 · %1$d月</string>
+    <string name="retrospective_playlist_name">%1$d年%2$d月回顾</string>
+
 
     <!-- 播放器 / MiniPlayer / 更多面板 -->
     <string name="player_favorite">收藏</string>
@@ -547,6 +545,7 @@
     <string name="err_yt_empty_id">videoId 为空</string>
     <string name="err_yt_vr_failed">ANDROID_VR 失败</string>
     <string name="err_unknown">未知错误</string>
+    <string name="msg_retrospective_name">%1$d年%2$d月回顾</string>
     <string name="err_network">网络错误</string>
     <string name="stats_netease_hours">Netease %1$s</string>
     <string name="detail_resume">继续播放</string>

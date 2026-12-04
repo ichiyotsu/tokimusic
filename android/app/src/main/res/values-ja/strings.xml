@@ -68,7 +68,7 @@
     <string name="settings_scrobble_desc">オンにすると、再生した曲があなたのNeteaseMusic再生履歴に同期されます。送信されるのはこのソースの曲のみで、ログインが必要です。</string>
     <string name="settings_algo_unavailable">アルゴリズム推薦は現在利用できません</string>
     <string name="settings_algo">アルゴリズム推薦</string>
-    <string name="settings_algo_desc">オフの場合、おすすめプレイリストとおすすめ新曲は音楽ソースの既定の順序になります。オンにすると、あなたの好みに合わせて並び替えます。再生記録はこの端末内にのみ保存され（アップロードされません）、好みプロファイルと音楽の記憶に使われます。プロファイルは内部ストレージに保存され、更新しても消えず、月次サマリーに定期整理されるため無制限に増え続けません。</string>
+    <string name="settings_algo_desc">オフの場合、おすすめプレイリストとおすすめ新曲は音楽ソースの既定の順序になります。オンにすると、あなたの好みに合わせて並び替えます。再生記録はこの端末内にのみ保存され（アップロードされません）、好みプロファイルと振り返りプレイリストに使われます。プロファイルは内部ストレージに保存され、更新しても消えず、月次サマリーに定期整理されるため無制限に増え続けません。</string>
     <string name="settings_check_update_on_start">起動時にアップデートを確認</string>
     <string name="settings_check_update_on_start_desc">アプリを開くたびに新しいバージョンを1回確認します。オフの場合は設定から手動でのみ確認します。</string>
     <string name="settings_update_latest">最新バージョンです</string>
@@ -181,9 +181,7 @@
     <string name="home_recommend_songs">おすすめ新曲</string>
     <string name="home_daily">デイリーおすすめ</string>
     <string name="home_radar">プライベートレーダー</string>
-    <string name="home_memory">音楽の記憶</string>
-    <string name="home_memory_empty_title">10\'26 音楽の記憶</string>
-    <string name="home_no_play_records">再生記録はまだありません</string>
+    <string name="home_retrospective">振り返り</string>
     <string name="home_connect_failed_netease">NeteaseMusicに接続できません</string>
     <string name="home_go_login">ログインへ</string>
     <string name="home_login_to_view">ログインすると表示</string>
@@ -193,7 +191,6 @@
     <string name="home_local_empty">ローカルの曲はまだありません</string>
     <string name="home_local_rescan">再スキャン</string>
     <string name="home_device_song_count">%1$d曲 · Device</string>
-    <string name="home_memory_creator_count">%1$d曲 · TokiMusic</string>
     <string name="home_artist_separator">、</string>
     <string name="home_more_artists_suffix">ほか</string>
 
@@ -249,8 +246,9 @@
     <string name="level_rule_complete_title">完走ボーナス</string>
     <string name="level_rule_complete_desc">1曲を最後まで聴く（90%%再生）と +%1$d pt/曲</string>
     <string name="level_rule_complete_progress">今日は %1$d曲完走 · +%2$d pt</string>
-    <string name="memory_cover_subtitle">音楽の記憶 · %1$d月</string>
-    <string name="memory_playlist_name">%1$s 音楽の記憶</string>
+    <string name="retrospective_cover_subtitle">振り返り · %1$d月</string>
+    <string name="retrospective_playlist_name">%1$d年%2$d月の振り返り</string>
+
 
     <!-- プレーヤー / MiniPlayer / その他シート -->
     <string name="player_favorite">お気に入り</string>
@@ -544,6 +542,7 @@
     <string name="err_yt_empty_id">videoId が空です</string>
     <string name="err_yt_vr_failed">ANDROID_VR に失敗しました</string>
     <string name="err_unknown">不明なエラー</string>
+    <string name="msg_retrospective_name">%1$d年%2$d月の振り返り</string>
     <string name="err_network">ネットワークエラー</string>
     <string name="stats_netease_hours">Netease %1$s</string>
     <string name="detail_resume">再開</string>

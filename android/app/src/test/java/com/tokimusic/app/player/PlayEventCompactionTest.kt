@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.util.Calendar
 
-/** 0.1.21：播放事件月度聚合 + 瘦身后单月合并（纯函数）。原 monthlyTopMerged 已随「回顾歌单」于 0134 删除，合并口径由 monthTopCounts 验证。 */
+/** 0.1.21：播放事件月度聚合 + 瘦身后回顾合并（纯函数）。0137 恢复 monthlyTopMerged 口径（0134 误删、随回顾歌单删除）；单月 monthTopCounts 合并三测保留（共享原语）。 */
 class PlayEventCompactionTest {
 
     private fun ms(year: Int, month1: Int, day: Int): Long {
@@ -53,9 +53,45 @@ class PlayEventCompactionTest {
     }
 
     @Test
+    fun monthlyTopMergedKeepsAggregatedMonths() {
+        // 12 首不同歌在 10 月各播 1 次（过 ≥10 门槛），原始事件已被
+        // 瘦身剪掉、只剩聚合——合并后 10 月回顾照样出数。
+        val oct = ms(2026, 10, 10)
+        val octKey = Retrospective.monthKey(oct)
+        val aggs = (1L..12L).map { MonthlySongAgg(octKey, it, "NETEASE", 1, 60) }
+        val merged = Retrospective.monthlyTopMerged(emptyList(), aggs, ms(2026, 11, 26))
+        assertEquals(1, merged.size)
+        assertEquals(octKey, merged[0].first)
+        assertEquals(12, merged[0].second.size)
+    }
+
+    @Test
+    fun monthlyTopMergedSumsRawAndAggregatedWithoutDoubleCount() {
+        // 同一首歌：原始 2 次 + 聚合 3 次（不同事件的两部分）→ 5 次。
+        val oct = ms(2026, 10, 10)
+        val octKey = Retrospective.monthKey(oct)
+        val raw = (1L..11L).flatMap { id ->
+            if (id == 1L) listOf(event(1L, atMs = oct), event(1L, atMs = oct + 5)) else listOf(event(id, atMs = oct))
+        }
+        val aggs = listOf(MonthlySongAgg(octKey, 1L, "NETEASE", 3, 180))
+        val merged = Retrospective.monthlyTopMerged(raw, aggs, ms(2026, 11, 26))
+        val top = merged.first { it.first == octKey }.second
+        assertEquals(5, top.first { it.songId == 1L }.plays)
+        assertEquals(11, top.size)
+    }
+
+    @Test
+    fun monthlyTopMergedExcludesCurrentMonth() {
+        val now = ms(2026, 11, 26)
+        val curKey = Retrospective.monthKey(now)
+        val aggs = (1L..12L).map { MonthlySongAgg(curKey, it, "NETEASE", 1, 60) }
+        assertEquals(0, Retrospective.monthlyTopMerged(emptyList(), aggs, now).size)
+    }
+
+    @Test
     fun monthTopCountsKeepsAggregatedMonths() {
         // 12 首不同歌在 10 月各播 1 次，原始事件已被瘦身剪掉、只剩
-        // 聚合——单月合并后 10 月照样出数（音乐记忆/统计的数据不丢）。
+        // 聚合——单月合并后 10 月照样出数（回顾/统计的数据不丢）。
         val oct = ms(2026, 10, 10)
         val octKey = Retrospective.monthKey(oct)
         val aggs = (1L..12L).map { MonthlySongAgg(octKey, it, "NETEASE", 1, 60) }

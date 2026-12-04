@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -312,7 +313,7 @@ fun HomeScreen(
         // Daily 30 / For You）合并成一个可重排区——长按拖动换位，
         // 顺序存 SettingsStore（HomeBlockOrder）；隐藏的块不渲染，
         // 存储顺序对可见块生效。其他分区（最近播放/推荐歌单/新歌/
-        // 音乐记忆）不参与，位置不变。
+        // 回顾）不参与，位置不变。
         val visibleBlocks = blockOrder.filter { key ->
             when (key) {
                 HomeBlockOrder.DAILY -> showDaily
@@ -393,7 +394,7 @@ fun HomeScreen(
         // 本轮（0127）第 17 条：主页「最近播放」区已整段删除（原 0124
         // 第 22 项的本机 PlayEventLog 横排卡）。资料库「歌曲」页的
         // 最近播放是另一套（MineUiState.recent + 资料库自己的列表），
-        // 不受影响；音乐记忆区（同为 PlayEventLog 数据）保留。
+        // 不受影响；回顾区（同为 PlayEventLog 数据）保留。
         // Sixth round, batch 2, item 33 (overrides item 8's 2 rows):
         // recommended playlists in a 3-row horizontal grid, each card
         // badged with its source when both are on. 0.1.18 第 14 项：
@@ -477,43 +478,25 @@ fun HomeScreen(
                 }
             }
         }
-        // 音乐记忆（0124 第 11 项起；0127 第 18 条改生命周期）：
-        // 当前月歌单（作者 TokiMusic，PlayEventLog 按月派生，
-        // VM 的 refreshMusicMemory 算出，新播放事件落库即刷新——
-        // 当月实时更新；跨月后本卡自动换到新月）。本轮（0134）起
-        // 它是唯一的回顾功能：原「回顾」区（过去月份逐月成卡）已
-        // 按用户口径删除。当月无播放记录时显示空态卡（不编造歌曲、
-        // 不可点）。
-        item {
-            TokiText(stringResource(R.string.home_memory), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(8.dp))
-            if (home.memorySongs.isNotEmpty() && home.memoryMonthKey != 0) {
-                // 本轮（0125）第 6 项：音乐记忆改歌单卡形式——生成
-                // 渐变封面宽卡，点开走歌单详情。
-                MemoryCoverCard(
-                    monthKey = home.memoryMonthKey,
-                    wide = true,
-                    // 本轮（0128）第 11 条：宽卡不再满宽 2.1:1——宽度
-                    // 随标题内容收拢（content-hugging）。
-                    modifier = Modifier.padding(horizontal = 24.dp),
+        // 0.1.20 第 6 项：回顾歌单——过去月份的月度回顾（数据来自
+        // PlayEventLog，与算法推荐共用同一批事件；每月不同歌曲 ≥10
+        // 才生成，VM 已过滤）。卡片与每日推荐同版式（200/260）：封面
+        // 是生成封面（0125 第 6 项：同类色 45° 渐变 + 大字
+        // OCT'26 + 副标「回顾 · M月」），点开走虚拟歌单详情。
+        // 本轮（0137）：本区曾于 0134 被误删、0137 按用户纠正恢复
+        // （删的是音乐记忆的当前月卡，不是本区）。
+        if (home.retrospectives.isNotEmpty()) {
+            item {
+                TokiText(stringResource(R.string.home_retrospective), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(8.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    onOpenPlaylist(com.tokimusic.app.player.Retrospective.memoryPlaylistId(home.memoryMonthKey))
-                }
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        TokiText(stringResource(R.string.home_memory_empty_title), style = MaterialTheme.typography.titleMedium)
-                        TokiText(
-                            stringResource(R.string.home_no_play_records),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    items(home.retrospectives, key = { it.first }) { (monthKey, songs) ->
+                        RetrospectiveCard(monthKey, songs) {
+                            onOpenPlaylist(com.tokimusic.app.player.Retrospective.playlistId(monthKey))
+                        }
                     }
                 }
             }
@@ -802,19 +785,35 @@ private fun LocalGeneratedCard(title: String, caption: String, modifier: Modifie
 }
 
 /**
- * 音乐记忆生成封面歌单卡（本轮 0125 第 6 项）：封面不用图片——
+ * 回顾歌单卡（0.1.20 第 6 项）：与每日推荐卡同版式（200/260），
+ * 内容走生成封面（本轮 0125 第 6 项，见 [RetrospectiveCoverCard]）。
+ */
+@Composable
+private fun RetrospectiveCard(monthKey: Int, songs: List<Song>, onClick: () -> Unit) {
+    RetrospectiveCoverCard(
+        monthKey = monthKey,
+        wide = false,
+        modifier = Modifier.height(195.dp).aspectRatio(200f / 260f),
+        onClick = onClick,
+    )
+}
+
+/**
+ * 回顾生成封面歌单卡（本轮 0125 第 6 项）：封面不用图片——
  * Retrospective.coverColors 按年月种子选的同类色 3 色做 45° 渐变
  * （深/浅两套按主题选，同月恒定）。
  * 本轮（0128）第 11 条改版：大字标题混排字重——月份缩写（"NOV"）
  * Bold + 年份（"'26"）Regular，字号比旧版大一档，白色 75% 不透
- * 明度；副标「音乐记忆 · 11月」移到卡片左下角；旧版左下的统计
+ * 明度；副标「回顾 · 11月」移到卡片左下角；旧版左下的统计
  * 小字（「N 首 · TokiMusic」）整行删除。wide 宽卡宽度随标题内容
  * 收拢（调用方不再给满宽/比例），高度 = 标题 + 40dp 间隔 + 副标；
- * 窄版（wide = false）尺寸由调用方固定，副标靠 weight 间隔沉底
- * （本轮 0134 删回顾区后窄版暂无调用方，保留形态以备复用）。
+ * 窄版（回顾横排）尺寸由调用方固定，副标靠 weight 间隔沉底。
+ * 本轮（0137）：原宽卡形态服务于已删除的「音乐记忆」当前月卡，
+ * 宽卡调用方随之删除；本组件现仅由 [RetrospectiveCard] 以窄版
+ * 调用，wide 分支保留（与 0.1.28 生成封面实现一致，不另改版式）。
  */
 @Composable
-private fun MemoryCoverCard(
+private fun RetrospectiveCoverCard(
     monthKey: Int,
     wide: Boolean,
     modifier: Modifier = Modifier,
@@ -877,7 +876,7 @@ private fun MemoryCoverCard(
                     Spacer(Modifier.weight(1f))
                 }
                 TokiText(
-                    com.tokimusic.app.player.Retrospective.coverSubtitle(monthKey, stringResource(R.string.memory_cover_subtitle)),
+                    com.tokimusic.app.player.Retrospective.coverSubtitle(monthKey, stringResource(R.string.retrospective_cover_subtitle)),
                     style = if (wide) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                     color = Color.White.copy(alpha = 0.92f),

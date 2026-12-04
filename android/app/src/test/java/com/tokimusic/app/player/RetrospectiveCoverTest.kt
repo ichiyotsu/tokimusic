@@ -5,7 +5,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 本轮（0125）第 6 项：音乐记忆生成封面的文案与选色纯函数（按年月种子、同月恒定、深浅两套）。 */
+/** 本轮（0125）第 6 项：回顾生成封面的文案与选色纯函数（按年月种子、同月恒定、深浅两套）。 */
 class RetrospectiveCoverTest {
 
     private fun key(year: Int, month: Int): Int = year * 12 + (month - 1)
@@ -19,10 +19,10 @@ class RetrospectiveCoverTest {
     }
 
     @Test
-    fun coverSubtitleNamesMemoryAndMonth() {
-        assertEquals("音乐记忆 · 10月", Retrospective.coverSubtitle(key(2026, 10)))
-        assertEquals("音乐记忆 · 9月", Retrospective.coverSubtitle(key(2026, 9)))
-        assertEquals("音乐记忆 · 1月", Retrospective.coverSubtitle(key(2025, 1)))
+    fun coverSubtitleNamesRetrospectiveAndMonth() {
+        assertEquals("回顾 · 10月", Retrospective.coverSubtitle(key(2026, 10)))
+        assertEquals("回顾 · 9月", Retrospective.coverSubtitle(key(2026, 9)))
+        assertEquals("回顾 · 1月", Retrospective.coverSubtitle(key(2025, 1)))
     }
 
     @Test

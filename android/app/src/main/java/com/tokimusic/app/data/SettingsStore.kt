@@ -110,7 +110,7 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
     /** 算法推荐开关（0.1.18 引入，默认关；0.1.21 热修一度撤除，本轮按
      * 用户口径恢复）：关 = 推荐歌单/新歌按所选音乐源的默认内容与顺序；
      * 开 = 口味画像重排/加权介入推荐。播放事件记录与此开关无关
-     * （0.1.20 起常开，供音乐记忆与画像积累）。 */
+     * （0.1.20 起常开，供回顾歌单与画像积累）。 */
     var algorithmRecommendEnabled: Boolean get() = prefs.getBoolean("algorithm_recommend_enabled", true)
         set(v) { prefs.edit().putBoolean("algorithm_recommend_enabled", v).apply() }
     /** 听歌记录上报开关（0.1.17 第 13 项，默认开——用户 2026-11-25 定）：
@@ -119,7 +119,7 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
         set(v) { prefs.edit().putBoolean(SCROBBLE_KEY, v).apply() }
     /**
      * 播放事件库上次瘦身整理的时间（0.1.21）：启动时距今超过一周
-     * 才再跑一次月度聚合+剪除。事件记录常开（供音乐记忆与口味
+     * 才再跑一次月度聚合+剪除。事件记录常开（供回顾歌单与口味
      * 画像），与算法推荐开关无关——开关只决定画像是否介入推荐
      * 排序（见 algorithmRecommendEnabled）。
      */

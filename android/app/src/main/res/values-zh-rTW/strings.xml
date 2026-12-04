@@ -60,7 +60,7 @@
     <string name="settings_scrobble_desc">開啟後，播放的歌曲會同步到你的 NeteaseMusic 聽歌記錄；僅上報此來源的歌曲，需要先登入。</string>
     <string name="settings_algo_unavailable">演算法推薦暫不可用</string>
     <string name="settings_algo">演算法推薦</string>
-    <string name="settings_algo_desc">關閉時，推薦歌單與推薦新歌按音樂源的預設順序；開啟後，按你的聽歌口味重新排序。播放記錄只儲存在本機（不上傳），用於口味畫像與音樂記憶；畫像存內部儲存、更新不丟，定期整理成月度彙總，不會無限增長。</string>
+    <string name="settings_algo_desc">關閉時，推薦歌單與推薦新歌按音樂源的預設順序；開啟後，按你的聽歌口味重新排序。播放記錄只儲存在本機（不上傳），用於口味畫像與回顧歌單；畫像存內部儲存、更新不丟，定期整理成月度彙總，不會無限增長。</string>
     <string name="settings_check_update_on_start">啟動時檢查更新</string>
     <string name="settings_check_update_on_start_desc">每次開啟軟體時檢查一次新版本；關閉後只在設定裡手動檢查。</string>
     <string name="settings_update_latest">已是最新版本</string>
@@ -155,9 +155,7 @@
     <string name="home_recommend_songs">推薦新歌</string>
     <string name="home_daily">每日推薦</string>
     <string name="home_radar">私人雷達</string>
-    <string name="home_memory">音樂記憶</string>
-    <string name="home_memory_empty_title">10\'26 音樂記憶</string>
-    <string name="home_no_play_records">暫無播放記錄</string>
+    <string name="home_retrospective">回顧</string>
     <string name="home_connect_failed_netease">無法連線 NeteaseMusic</string>
     <string name="home_go_login">去登入</string>
     <string name="home_login_to_view">登入後檢視</string>
@@ -167,7 +165,6 @@
     <string name="home_local_empty">本地暫無歌曲</string>
     <string name="home_local_rescan">重新掃描</string>
     <string name="home_device_song_count">%1$d 首 · Device</string>
-    <string name="home_memory_creator_count">%1$d 首 · TokiMusic</string>
     <string name="home_artist_separator">，</string>
     <string name="home_more_artists_suffix">等</string>
     <string name="library_title">Library</string>
@@ -219,8 +216,8 @@
     <string name="level_rule_complete_title">整首聽完獎勵</string>
     <string name="level_rule_complete_desc">整首聽完（播放達到 90%%）+%1$d 分/首</string>
     <string name="level_rule_complete_progress">今日已完成 %1$d 首 · +%2$d 分</string>
-    <string name="memory_cover_subtitle">音樂記憶 · %1$d月</string>
-    <string name="memory_playlist_name">%1$s 音樂記憶</string>
+    <string name="retrospective_cover_subtitle">回顧 · %1$d月</string>
+    <string name="retrospective_playlist_name">%1$d年%2$d月回顧</string>
     <string name="player_favorite">收藏</string>
     <string name="player_no_current_song">暫無播放中的歌曲</string>
     <string name="player_qq_artist_unsupported">QQ 歌手詳情暫不支援</string>
@@ -494,6 +491,7 @@
     <string name="err_yt_empty_id">videoId 為空</string>
     <string name="err_yt_vr_failed">ANDROID_VR 失敗</string>
     <string name="err_unknown">未知錯誤</string>
+    <string name="msg_retrospective_name">%1$d年%2$d月回顧</string>
     <string name="err_network">網路錯誤</string>
     <string name="stats_netease_hours">Netease %1$s</string>
     <string name="detail_resume">繼續播放</string>
