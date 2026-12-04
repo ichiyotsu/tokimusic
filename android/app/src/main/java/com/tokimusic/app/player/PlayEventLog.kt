@@ -83,7 +83,7 @@ fun startOfCurrentMonthMs(nowMs: Long): Long {
 
 /**
  * 本地播放事件库（0.1.18 第 15 项起；0.1.21 起是算法推荐重排与
- * 回顾歌单共用的基础设施，画像常开、无开关）。
+ * 音乐记忆共用的基础设施，画像常开、无开关）。
  *
  * 存储决定：框架自带 SQLite（SQLiteOpenHelper），不引入 Room——
  * 零新依赖、零构建风险。数据库文件在应用内部存储（files 区同级
@@ -96,7 +96,7 @@ fun startOfCurrentMonthMs(nowMs: Long): Long {
  *
  * 瘦身（0.1.21）：库版本 2 新增月度聚合两表。启动时距上次整理
  * 超过一周才跑 [compactIfDue]——先把当前月之前的原始事件汇总进
- * 聚合表再删除（先聚合再剪），聚合结果长期保留，回顾歌单按月
+ * 聚合表再删除（先聚合再剪），聚合结果长期保留，音乐记忆按月
  * 出数不受影响；原始事件另设总量上限 [MAX_RAW_EVENTS]，超限时
  * 最老的一批同样先聚合再剪。
  */
@@ -107,7 +107,7 @@ class PlayEventLog(context: Context) : SQLiteOpenHelper(
 
     /**
      * 播放事件写入计数（本轮 0127 第 18 条）：每次 [insert] 成功后 +1。
-     * VM 订阅它在新事件落库后重算回顾 / 音乐记忆——当月音乐记忆
+     * VM 订阅它在新事件落库后重算音乐记忆——当月音乐记忆
      * 因此实时更新，不必等重启或重新登录。
      */
     val changeCount: StateFlow<Long> get() = _changeCount
@@ -158,7 +158,7 @@ class PlayEventLog(context: Context) : SQLiteOpenHelper(
         return out
     }
 
-    /** 全部月度歌曲聚合（回顾歌单合并用）。 */
+    /** 全部月度歌曲聚合（音乐记忆 / 统计合并用）。 */
     fun monthlySongAggregates(): List<MonthlySongAgg> {
         val out = ArrayList<MonthlySongAgg>()
         readableDatabase.query(
@@ -173,7 +173,7 @@ class PlayEventLog(context: Context) : SQLiteOpenHelper(
         return out
     }
 
-    /** 全部月度歌手聚合（画像回顾信号在原始事件被剪后仍可回喂）。 */
+    /** 全部月度歌手聚合（画像历史月份信号在原始事件被剪后仍可回喂）。 */
     fun monthlyArtistAggregates(): List<MonthlyArtistAgg> {
         val out = ArrayList<MonthlyArtistAgg>()
         readableDatabase.query(

@@ -76,7 +76,12 @@ fun TokiMusicTheme(
             colorScheme = colorScheme,
             shapes = Shapes(),
             motionScheme = if (reduceMotion) MotionScheme.standard() else MotionScheme.expressive(),
-            typography = Typography().withTokiType(InterFamily),
+            // 本轮（0133）第 2 条：主题字体族用 ChromeFamily（苹方
+            // Bold 居族首）而非 InterFamily——经主题取字体的
+            // Material3 内部文字（输入框等）汉字才不会落系统字体，
+            // 机制见 AppTypeface 的 ChromeFamily 注释。App 代码的
+            // 文字走 TokiText 路由，不经这里选字体。
+            typography = Typography().withTokiType(ChromeFamily),
             content = content,
         )
     }

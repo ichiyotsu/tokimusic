@@ -15,6 +15,22 @@ class FollowedArtistsTest {
         assertEquals(setOf(2L), toggleFollowedIds(setOf(1L, 2L), 1L))
     }
 
+    // 本轮（0136）第 4 条：补记批次识别——共享同一时间戳（>0）的
+    // 记录判为补记；单例与 0（无记录）不判。
+    @Test
+    fun backfilledFollowIdsFindsSharedTimestamps() {
+        val times = mapOf(
+            1L to 1_700_000_000_000L, // 补记批次（三人同毫秒）
+            2L to 1_700_000_000_000L,
+            3L to 1_700_000_000_000L,
+            4L to 1_700_500_000_000L, // App 内单独关注（单例）
+            5L to 0L, // 无记录
+        )
+        assertEquals(setOf(1L, 2L, 3L), backfilledFollowIds(times))
+        assertEquals(emptySet<Long>(), backfilledFollowIds(emptyMap()))
+        assertEquals(emptySet<Long>(), backfilledFollowIds(mapOf(9L to 5L)))
+    }
+
     // 0.1.18 第 21 项：关注天数按日历天算——关注当天 1 天，之后每个
     // 日历天 +1（不满 24 小时跨天也 +1）；未来时间按 1 天算。
     @Test

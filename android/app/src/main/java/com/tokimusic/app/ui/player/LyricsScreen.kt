@@ -70,6 +70,7 @@ import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.InterFamily
 import com.tokimusic.app.ui.theme.TokiBlurCapability
 import com.tokimusic.app.ui.theme.tokiGlassFade
+import com.tokimusic.app.ui.theme.withInterRuns
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -591,8 +592,13 @@ private fun LyricLineRow(
                         if (widthPx <= 0f || line.text.isEmpty()) {
                             listOf(VisualLineSegment(0, line.text.length) to widthPx) to null
                         } else {
+                            // 本轮（0136）第 2 条：量测必须与渲染同口径——
+                            // 渲染经 TokiText 时拉丁/数字段带 Inter span
+                            // （withInterRuns），旧量测用整行底字体量裸文本，
+                            // 中英混排行的折行点与逐字像素宽会与实际渲染
+                            // 错位。量测改量分段后的 AnnotatedString。
                             val result = measurer.measure(
-                                text = line.text,
+                                text = androidx.compose.ui.text.AnnotatedString(line.text).withInterRuns(),
                                 style = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily),
                                 constraints = Constraints(maxWidth = widthPx.toInt()),
                             )

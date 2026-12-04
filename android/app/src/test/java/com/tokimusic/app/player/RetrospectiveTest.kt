@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
 
-/** 0.1.20 第 6 项：回顾歌单纯函数（月份键/文案/虚拟 id/聚合/门槛/渐变）。 */
+/** 0.1.20 第 6 项起：音乐记忆/统计共用纯函数（月份键/文案/虚拟 id/聚合）。原「回顾歌单」部分（monthlyTop 等）已于 0134 删除。 */
 class RetrospectiveTest {
 
     private fun ms(year: Int, month1: Int, day: Int): Long {
@@ -28,18 +28,12 @@ class RetrospectiveTest {
     }
 
     @Test
-    fun monthKeyLabelAndIdRoundTrip() {
+    fun monthKeyAndLabel() {
         val key = Retrospective.monthKey(ms(2026, 10, 15))
         assertEquals(2026, Retrospective.yearOf(key))
         assertEquals(10, Retrospective.monthOf(key))
         assertEquals("10'26", Retrospective.monthLabel(key))
         assertEquals("3'26", Retrospective.monthLabel(Retrospective.monthKey(ms(2026, 3, 1))))
-        val id = Retrospective.playlistId(key)
-        assertEquals(key, Retrospective.monthKeyOfPlaylist(id))
-        // 既有虚拟 id 与普通 id 不被误判为回顾歌单。
-        assertNull(Retrospective.monthKeyOfPlaylist(-1L))
-        assertNull(Retrospective.monthKeyOfPlaylist(-5L))
-        assertNull(Retrospective.monthKeyOfPlaylist(12345L))
     }
 
     @Test
@@ -57,28 +51,6 @@ class RetrospectiveTest {
         assertEquals(listOf(1L, 3L, 2L), top.map { it.songId })
         assertEquals(2, top[0].plays)
         assertEquals(60L, top[0].seconds)
-    }
-
-    @Test
-    fun monthlyTopExcludesCurrentMonthAndThinMonths() {
-        val now = ms(2026, 11, 20)
-        val october = (1L..12L).map { event(it, atMs = ms(2026, 10, 5)) } // 12 首不同歌，够门槛
-        val september = (1L..5L).map { event(it, atMs = ms(2026, 9, 5)) } // 只有 5 首，不够
-        val november = (1L..15L).map { event(it, atMs = ms(2026, 11, 5)) } // 当前月，排除
-        val monthly = Retrospective.monthlyTop(october + september + november, now)
-        assertEquals(1, monthly.size)
-        assertEquals(Retrospective.monthKey(ms(2026, 10, 1)), monthly[0].first)
-        assertEquals(12, monthly[0].second.size)
-    }
-
-    @Test
-    fun gradientIsDeterministicAndHasThreeColors() {
-        val key = Retrospective.monthKey(ms(2026, 10, 1))
-        val a = Retrospective.gradientColors(key)
-        val b = Retrospective.gradientColors(key)
-        assertEquals(a, b)
-        assertEquals(3, a.size)
-        assertTrue(a.all { it in Retrospective.MONET_PALETTE })
     }
 
     @Test
@@ -117,9 +89,10 @@ class RetrospectiveTest {
         assertEquals(6, top[0].plays)
         assertEquals(1L, top[1].songId)
         assertEquals(2, top[1].plays)
-        // 记忆歌单 id 与回顾 id 互不误判。
+        // 记忆歌单 id 往返；既有虚拟 id 与普通 id 不被误判为音乐记忆。
         assertEquals(key, Retrospective.memoryMonthKeyOf(Retrospective.memoryPlaylistId(key)))
-        assertNull(Retrospective.memoryMonthKeyOf(Retrospective.playlistId(key)))
+        assertNull(Retrospective.memoryMonthKeyOf(-1L))
+        assertNull(Retrospective.memoryMonthKeyOf(12345L))
     }
 
     @Test
@@ -142,25 +115,21 @@ class RetrospectiveTest {
     }
 
     @Test
-    fun pastMonthIsFrozenAgainstLaterEvents() {
-        // 本轮（0127）第 18 条：过去月份的回顾从事件日志派生——之后
-        // 再多新事件（哪怕同歌在本月狂播）也改不动已冻结月份的榜单；
-        // 当前月不进「回顾」（它由音乐记忆实时承载）。
+    fun pastMonthCountsAreFrozenAgainstLaterEvents() {
+        // 本轮（0127）第 18 条：单月计数按 monthKey 分桶派生——之后
+        // 再多新事件（哪怕同歌在次月狂播）也改不动已结束月份的榜单
+        // （音乐记忆跨月冻结的根基；0134 后由 monthTopCounts 承载）。
         val novEvents = (1L..10L).map { event(it, "NETEASE", ms(2026, 11, 10)) } +
             event(1, "NETEASE", ms(2026, 11, 11))
-        val nowDec = ms(2026, 12, 15)
-        val before = Retrospective.monthlyTopMerged(novEvents, emptyList(), nowDec)
-        assertEquals(1, before.size)
-        val (novKey, novTop) = before[0]
-        assertEquals(Retrospective.monthKey(ms(2026, 11, 1)), novKey)
-        assertEquals(10, novTop.size)
-        assertEquals(2, novTop.first { it.songId == 1L }.plays)
+        val novKey = Retrospective.monthKey(ms(2026, 11, 1))
+        val before = Retrospective.monthTopCounts(novEvents, emptyList(), novKey)
+        assertEquals(10, before.size)
+        assertEquals(2, before.first { it.songId == 1L }.plays)
 
         val decEvents = (1L..12L).map { event(it, "NETEASE", ms(2026, 12, 3)) } +
             List(9) { event(1, "NETEASE", ms(2026, 12, 4)) }
-        val after = Retrospective.monthlyTopMerged(novEvents + decEvents, emptyList(), nowDec)
-        assertEquals(1, after.size)
-        assertEquals(novTop, after[0].second)
+        val after = Retrospective.monthTopCounts(novEvents + decEvents, emptyList(), novKey)
+        assertEquals(before, after)
     }
 
     @Test

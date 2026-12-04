@@ -26,7 +26,7 @@ data class DownloadedPlaylist(
     val updatedAtMs: Long,
 )
 
-/** 下载歌单虚拟 id 段基数（与本地三桶 -7/-8/-9、回顾 -(100+月键)、音乐记忆 -(700+月键) 错开）。 */
+/** 下载歌单虚拟 id 段基数（与本地三桶 -7/-8/-9、音乐记忆 -(700+月键) 错开）。 */
 const val DOWNLOADED_ID_BASE = 300_000L
 
 fun downloadedVirtualId(seq: Int): Long = -(DOWNLOADED_ID_BASE + seq)

@@ -82,8 +82,10 @@ fun queueRowState(currentIndex: Int, rowIndex: Int, reverse: Boolean = false): Q
 }
 
 /**
- * 播放模式（0.1.12 播放器升级，队列顶栏三个 pill 用：顺序 / 随机 / 倒序；
- * RepeatAll / RepeatOne 只在歌单页单按钮的图标映射里出现，不再有顶栏 pill）。
+ * 播放模式（0.1.12 播放器升级；本轮 0135：队列顶栏三段 = 顺序 / 随机 /
+ * 循环（RepeatOne）——用户点名三模式就是这三个；Reverse 与 RepeatAll
+ * 保留枚举与 Media3 映射，但不再有顶栏入口，与 0.1.18 把 RepeatAll /
+ * RepeatOne 移出顶栏同例）。
  *
  * 映射到 Media3：RepeatAll → REPEAT_MODE_ALL、RepeatOne → REPEAT_MODE_ONE，
  * 其余 → REPEAT_MODE_OFF。Shuffle 与 Reverse 都不走 Media3 的 shuffle——
@@ -91,6 +93,13 @@ fun queueRowState(currentIndex: Int, rowIndex: Int, reverse: Boolean = false): Q
  * 就对不上 `_state.queue` 的原顺序；随机只在我们这一层实现（next() 随机跳），
  * 倒序同样在我们这一层实现（next() 跳前一首，到队首停），Media3 的
  * shuffle 永远保持关闭。
+ *
+ * 本轮 0135 根因注记：REPEAT_MODE_OFF + 多条目播放列表时，一首自然播完
+ * 是播放器内部直接进下一条（AUTO 跳转），`STATE_ENDED` 只在**最后一条**
+ * 播完才出现——旧实现把 Shuffle / Reverse 的播完跳转只写在 ENDED 回调
+ * 里，等于队列中段永远顺序推进、模式不生效。修复：AUTO 跳转在
+ * onMediaItemTransition 里按 [nextIndexForMode] 当场纠正；ENDED 回调
+ * 只处理真正到时间线尽头的情形。
  */
 enum class PlayMode { Sequential, Shuffle, Reverse, RepeatAll, RepeatOne }
 
@@ -102,15 +111,15 @@ fun nextModeAfterTap(current: PlayMode, tapped: PlayMode): PlayMode =
     if (current == tapped) PlayMode.Sequential else tapped
 
 /**
- * 队列顶部分段单选的选中段（本轮 0124 第 5 项，纯函数，JVM 单测
- * 覆盖）：0 = 顺序、1 = 随机、2 = 倒序。RepeatAll / RepeatOne 是
- * 顺序族（歌单页单按钮的循环模式），在分段控件里归到「顺序」段——
- * 保证任何模式下恰有一段选中，不会出现三段全未选。
+ * 队列顶部分段单选的选中段（0124 第 5 项；本轮 0135 改三段语义，纯
+ * 函数，JVM 单测覆盖）：0 = 顺序、1 = 随机、2 = 循环（RepeatOne）。
+ * RepeatAll 与 Reverse 已无顶栏入口（0135），归到「顺序」段——保证
+ * 任何模式下恰有一段选中，不会出现三段全未选。
  */
 fun queueModeSegment(mode: PlayMode): Int = when (mode) {
     PlayMode.Shuffle -> 1
-    PlayMode.Reverse -> 2
-    PlayMode.Sequential, PlayMode.RepeatAll, PlayMode.RepeatOne -> 0
+    PlayMode.RepeatOne -> 2
+    PlayMode.Sequential, PlayMode.RepeatAll, PlayMode.Reverse -> 0
 }
 
 /**
@@ -144,6 +153,37 @@ fun prevReverseIndex(queueSize: Int, currentIndex: Int): Int? =
 /** 随机播放的起始下标：队列内随机一首；空队列返回 0。纯函数，JVM 单测覆盖。 */
 fun shuffleStartIndex(queueSize: Int, random: kotlin.random.Random = kotlin.random.Random): Int =
     if (queueSize <= 0) 0 else random.nextInt(queueSize)
+
+/**
+ * 「下一首」决策（本轮 0135，纯函数，JVM 单测覆盖）：从 [currentIndex]
+ * 出发、按 [mode] 应该跳到哪一首；null = 不动（停在当前曲）。
+ * 手动 next() 与自然播完的 AUTO 纠正共用同一份语义——[currentIndex]
+ * 在 AUTO 场景指刚播完的那首（播放器已经自行进到顺序下一首，调用方
+ * 据返回值纠正落点）。
+ *
+ * - Sequential：下一首；到队尾 null（停下，与队列既有语义一致）。
+ * - Shuffle：除当前曲外随机一首（[nextShuffleIndex]）；只有一首时 null。
+ * - Reverse：前一首；到队首 null。
+ * - RepeatAll：下一首，队尾回绕到 0；只有一首时回绕到自己（重播）。
+ * - RepeatOne（循环）：永远是当前曲自己——播完重播、手动 next 也重播
+ *   （用户原话：循环模式只能选中当前歌曲反复播放）。
+ * 空队列 / 下标越界一律 null（防御，调用方不动）。
+ */
+fun nextIndexForMode(
+    mode: PlayMode,
+    queueSize: Int,
+    currentIndex: Int,
+    random: kotlin.random.Random = kotlin.random.Random,
+): Int? {
+    if (queueSize <= 0 || currentIndex !in 0 until queueSize) return null
+    return when (mode) {
+        PlayMode.Sequential -> if (currentIndex + 1 < queueSize) currentIndex + 1 else null
+        PlayMode.Shuffle -> nextShuffleIndex(queueSize, currentIndex, random)
+        PlayMode.Reverse -> nextReverseIndex(queueSize, currentIndex)
+        PlayMode.RepeatAll -> (currentIndex + 1) % queueSize
+        PlayMode.RepeatOne -> currentIndex
+    }
+}
 
 /** 系统媒体通知用的元数据（纯数据，可单测）。 */
 data class SongNotificationMeta(val title: String, val artist: String, val artworkUrl: String)
@@ -276,21 +316,31 @@ class PlayerController(context: Context) {
 
     private fun createListener(player: Player) = object : Player.Listener {
         override fun onIsPlayingChanged(p: Boolean) { _state.value = _state.value.copy(isPlaying = p); notePlayingChanged(p) }
-        override fun onMediaItemTransition(item: MediaItem?, reason: Int) { _state.value = _state.value.copy(index = player.currentMediaItemIndex, durationMs = player.duration.coerceAtLeast(0)); notePlayingChanged(player.isPlaying); finishPlayEvent(); eventSong = _state.value.current; errorRetryJob?.cancel(); errorRetrySongId = null; errorRetryCount = 0; ensureUrlForCurrent(player, autoPlay = player.isPlaying) }
+        override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            // 本轮（0135）：自然播完的 AUTO 跳转先按模式纠正落点——
+            // REPEAT_MODE_OFF 时播放器内部总是进顺序下一首，Shuffle /
+            // Reverse 的「下一首」只能在这里拦下改道（STATE_ENDED 只在
+            // 时间线尽头出现，拦不到队列中段；旧实现把跳转只写在 ENDED
+            // 里，中段永远顺序推进、模式不生效——本轮根因）。纠正发出
+            // seek 后直接返回：落点条目的 SEEK 跳转回调会把状态同步 /
+            // 事件落库 / 取址全部做掉，本次回调再做一遍会把刚播完那首
+            // 的事件记到错误条目上。
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && correctAutoAdvance(player)) return
+            _state.value = _state.value.copy(index = player.currentMediaItemIndex, durationMs = player.duration.coerceAtLeast(0)); notePlayingChanged(player.isPlaying); finishPlayEvent(); eventSong = _state.value.current; errorRetryJob?.cancel(); errorRetrySongId = null; errorRetryCount = 0; ensureUrlForCurrent(player, autoPlay = player.isPlaying)
+        }
         override fun onPlaybackStateChanged(playbackState: Int) {
-            // Shuffle 模式：自然播完一首（REPEAT_MODE_OFF 时 STATE_ENDED）
-            // 后随机跳一首；倒序模式：播完跳前一首，到队首停下；顺序模式
-            // 下播完即停（原行为，不动）。RepeatAll / RepeatOne 由 Media3
-            // 的 repeatMode 自己接管，不会走到 ENDED。只在有两首以上时跳，
-            // 一首时不动。
+            // STATE_ENDED 只在时间线真正尽头出现（队列中段的自然播完是
+            // AUTO 跳转，已在 onMediaItemTransition 按模式纠正——本轮
+            // 0135）。到这里的是：顺序模式最后一首播完（落库收尾）；
+            // Shuffle / Reverse 下当前曲恰是播放列表末条、无处可进时
+            // （如随机模式播到最后一条、倒序模式从末条起播）——按
+            // nextIndexForMode 再跳一次，算不出（单曲等）就落库收尾。
+            // RepeatAll / RepeatOne 由 Media3 的 repeatMode 接管，永远
+            // 不会走到 ENDED。
             if (playbackState == Player.STATE_ENDED) {
                 when (_playMode.value) {
-                    PlayMode.Shuffle -> {
-                        val idx = nextShuffleIndex(player.mediaItemCount, player.currentMediaItemIndex)
-                        if (idx != null) jumpTo(idx) else finishPlayEvent()
-                    }
-                    PlayMode.Reverse -> {
-                        val idx = nextReverseIndex(player.mediaItemCount, player.currentMediaItemIndex)
+                    PlayMode.Shuffle, PlayMode.Reverse -> {
+                        val idx = nextIndexForMode(_playMode.value, player.mediaItemCount, player.currentMediaItemIndex)
                         if (idx != null) jumpTo(idx) else finishPlayEvent()
                     }
                     // 顺序模式播完队列：没有切歌事件，手动把最后一首的
@@ -313,6 +363,44 @@ class PlayerController(context: Context) {
             if (songId != null && urlLoader != null && scheduleErrorRecovery(player, songId)) return
             _state.value = _state.value.copy(isPlaying = false)
             onPlaybackError?.invoke(AppStrings.getOrFallback(R.string.err_play_failed_network, "播放失败，请检查网络后重试"))
+        }
+    }
+
+    /**
+     * 本轮（0135）：自然播完（AUTO 跳转）后的模式纠正。返回 true = 已
+     * 改道，onMediaItemTransition 跳过本次回调的记账——落点条目的
+     * SEEK 跳转回调会补上（eventSong 此时仍指着刚播完的那首，落库
+     * 记账正好记在它头上）。只处理 Shuffle / Reverse：Sequential 的
+     * 顺序落点本来就对；RepeatAll / RepeatOne 由 repeatMode 接管。
+     *
+     * 此刻播放器已落在顺序下一首（prevIndex + 1）；[nextIndexForMode]
+     * 以刚播完的 prevIndex（`_state.index` 尚未被本次回调改写）为起点
+     * 算目标：
+     * - 目标 == 落点（随机恰好抽到顺序下一首）：不动，返回 false 走
+     *   正常记账。
+     * - 目标是另一首：seek 过去——自动推进后 playWhenReady 仍为
+     *   true，落点会接着播；返回 true。
+     * - 目标为 null（Reverse 播完队首那首等边界）：不该再往前——先
+     *   pause 再 seek 回刚播完那首开头，停在该首（按播放即重播它，
+     *   与顺序模式播完停下的体感一致）；先 pause 是为了让随后 SEEK
+     *   回调里的 ensureUrlForCurrent 读到已暂停、只静默取址不自动播。
+     *   返回 true。
+     * 落错的那首（多为网络歌、空 URI）不会被取址：本次回调直接返回，
+     * 它若抢先报错也会被 onPlayerError 的空 URI 分支吞掉；落点条目
+     * 的回调照常走 ensureUrlForCurrent 的取址 + prepare 恢复路径。
+     */
+    private fun correctAutoAdvance(player: Player): Boolean {
+        val mode = _playMode.value
+        if (mode != PlayMode.Shuffle && mode != PlayMode.Reverse) return false
+        val count = player.mediaItemCount
+        val prevIndex = _state.value.index
+        if (count <= 0 || prevIndex !in 0 until count) return false
+        val landed = player.currentMediaItemIndex
+        if (landed == prevIndex) return false
+        return when (val target = nextIndexForMode(mode, count, prevIndex)) {
+            null -> { player.pause(); player.seekTo(prevIndex, 0); true }
+            landed -> false
+            else -> { player.seekTo(target, 0); true }
         }
     }
 
@@ -383,9 +471,9 @@ class PlayerController(context: Context) {
 
     /**
      * 播放事件落库（0.1.18 第 15 项引入；0.1.20 联合改造）：算法推荐、
-     * 回顾歌单（第 6 项）、本地模式重温回顾（第 5 项）共用同一批
+     * 音乐记忆（第 6 项）共用同一批
      * 事件——0.1.20 起**始终记录**（0.1.21 起算法推荐开关已撤除，画像常开）
-     * 门控（否则开关默认关时回顾永远没数据）。开关的语义收窄为
+     * 门控（否则开关默认关时音乐记忆永远没数据）。开关的语义收窄为
      * 「主页是否显示算法推荐区」，设置页文案已同步说明；事件只存
      * 本机（与 PlaybackStatsStore 同性质），不上传。写库在 IO 线程
      * 做。切歌时由 onMediaItemTransition 调用（调用前
@@ -582,24 +670,29 @@ class PlayerController(context: Context) {
     }
 
     fun next() {
-        // 0.1.18 第 10 项：倒序下“下一首”是队里的前一首（index-1），
-        // 到队首停下，与顺序模式到队尾停下对称。
-        if (_playMode.value == PlayMode.Reverse) {
-            val idx = nextReverseIndex(_state.value.queue.size, _state.value.index)
-            if (idx != null) jumpTo(idx)
-            return
+        // 本轮（0135）：五种模式统一走 nextIndexForMode——旧实现只有
+        // Shuffle / Reverse 在本层算，Sequential / RepeatAll 甩给
+        // Media3 的 seekToNextMediaItem，RepeatOne 也会跟着往前跳
+        // （REPEAT_MODE_ONE 只管自动播完、不管手动 seek），与「循环
+        // 只能选中当前歌曲」相悖。统一后：顺序到队尾不动（与旧行为
+        // 一致）、随机抽非当前曲、倒序跳前一首、列表循环队尾回绕、
+        // 单曲循环的目标是当前曲自己 → 回到开头重播。
+        val controller = mediaController ?: return
+        val idx = nextIndexForMode(_playMode.value, _state.value.queue.size, _state.value.index) ?: return
+        if (idx == _state.value.index) {
+            controller.seekTo(idx, 0); controller.play()
+        } else {
+            jumpTo(idx)
         }
-        // 0.1.12：Shuffle 下“下一首”是队列里随机一首（不等于当前曲）；
-        // 其余模式走 Media3 的顺序下一首（RepeatAll 到队尾自动回绕，
-        // 由 repeatMode 接管；顺序模式到队尾不动）。
-        if (_playMode.value == PlayMode.Shuffle) {
-            val idx = nextShuffleIndex(_state.value.queue.size, _state.value.index)
-            if (idx != null) jumpTo(idx)
-            return
-        }
-        mediaController?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }
     }
     fun previous() {
+        // 本轮（0135）：单曲循环下「上一首」同样只能落在当前曲——
+        // 回到开头重播（与 next 的循环语义对称）。
+        if (_playMode.value == PlayMode.RepeatOne) {
+            val controller = mediaController ?: return
+            controller.seekTo(_state.value.index, 0); controller.play()
+            return
+        }
         // 0.1.18 第 10 项：倒序下“上一首”是队里的后一首（反向播放顺
         // 序里往回走），到队尾不动。
         if (_playMode.value == PlayMode.Reverse) {

@@ -4,8 +4,8 @@
      新增文案必须四份同步补齐，缺译会回退到本文件（简体中文）。 -->
 <resources>
     <string name="app_name">TokiMusic</string>
-    <string name="nav_home">主页</string>
-    <string name="nav_library">资料库</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_library">Library</string>
     <string name="nav_search">搜索</string>
 
     <!-- 通用 -->
@@ -55,6 +55,8 @@
     <string name="settings_companion_netease_title">NeteaseMusic 陪伴</string>
     <string name="settings_companion_netease_desc">注册天数，由 NeteaseMusic 返回。</string>
     <string name="settings_joined_days">已加入 %1$d 天</string>
+    <string name="achievement_joined_label">已加入天数</string>
+    <string name="achievement_day_unit">天</string>
     <string name="settings_joined_days_unknown">已加入 — 天</string>
     <string name="settings_achieved">已达成</string>
     <string name="settings_achieved_days_unknown">已达成（天数未知）</string>
@@ -69,7 +71,7 @@
     <string name="settings_scrobble_desc">开启后，播放的歌曲会同步到你的 NeteaseMusic 听歌记录；仅上报该源的歌曲，需要先登录。</string>
     <string name="settings_algo_unavailable">算法推荐暂不可用</string>
     <string name="settings_algo">算法推荐</string>
-    <string name="settings_algo_desc">关闭时，推荐歌单与推荐新歌按音乐源的默认顺序；开启后，按你的听歌口味重新排序。播放记录只保存在本机（不上传），用于口味画像与回顾歌单；画像存内部存储、更新不丢，定期整理成月度汇总，不会无限增长。</string>
+    <string name="settings_algo_desc">关闭时，推荐歌单与推荐新歌按音乐源的默认顺序；开启后，按你的听歌口味重新排序。播放记录只保存在本机（不上传），用于口味画像与音乐记忆；画像存内部存储、更新不丢，定期整理成月度汇总，不会无限增长。</string>
     <string name="settings_check_update_on_start">启动时检查更新</string>
     <string name="settings_check_update_on_start_desc">每次打开软件时检查一次新版本；关闭后只在设置里手动检查。</string>
     <string name="settings_update_latest">已是最新版本</string>
@@ -135,7 +137,7 @@
 
     <!-- 设置 · 源开关/退出确认 -->
     <string name="settings_enable_source_title">启用%1$s？</string>
-    <string name="settings_enable_source_desc">启用后主页、资料库与搜索将显示%1$s 的内容。</string>
+    <string name="settings_enable_source_desc">启用后Home、Library与搜索将显示%1$s 的内容。</string>
     <string name="settings_disable_source_title">停用%1$s？</string>
     <string name="settings_disable_source_desc">停用后该源的内容不再显示，本地播放不受影响。</string>
     <string name="settings_logout_source_title">退出登录%1$s？</string>
@@ -177,12 +179,11 @@
     <string name="account_unbind_desc">解绑后将停止 Drive 同步；已同步到 Drive 的数据不会被删除，App 本地数据不受影响。</string>
 
     <!-- 主页 -->
-    <string name="home_title">主页</string>
+    <string name="home_title">Home</string>
     <string name="home_recommend_playlists">推荐歌单</string>
     <string name="home_recommend_songs">推荐新歌</string>
     <string name="home_daily">每日推荐</string>
     <string name="home_radar">私人雷达</string>
-    <string name="home_retrospective">回顾</string>
     <string name="home_memory">音乐记忆</string>
     <string name="home_memory_empty_title">10\'26 音乐记忆</string>
     <string name="home_no_play_records">暂无播放记录</string>
@@ -200,7 +201,7 @@
     <string name="home_more_artists_suffix">等</string>
 
     <!-- 资料库 -->
-    <string name="library_title">资料库</string>
+    <string name="library_title">Library</string>
     <string name="library_liked">收藏</string>
     <string name="library_playlists">歌单</string>
     <string name="library_artists">歌手</string>
@@ -238,6 +239,7 @@
     <string name="library_imported_tap_scan">已导入 %1$d 首 · 点按扫描导入</string>
     <string name="library_music_level">音乐等级</string>
     <string name="library_listening_time">听歌时长</string>
+    <string name="library_estimate_badge">估算</string>
 
     <!-- 音乐等级 -->
     <string name="level_max_suffix">Lv.%1$d · 满级</string>
@@ -252,7 +254,6 @@
     <string name="level_rule_complete_progress">今日已完成 %1$d 首 · +%2$d 分</string>
     <string name="memory_cover_subtitle">音乐记忆 · %1$d月</string>
     <string name="memory_playlist_name">%1$s 音乐记忆</string>
-    <string name="retrospective_playlist_name">%1$d年%2$d月回顾</string>
 
     <!-- 播放器 / MiniPlayer / 更多面板 -->
     <string name="player_favorite">收藏</string>
@@ -274,6 +275,7 @@
     <string name="player_mode_sequence">顺序播放</string>
     <string name="player_mode_shuffle">随机播放</string>
     <string name="player_mode_reverse">倒序播放</string>
+    <string name="player_mode_loop">循环播放</string>
     <string name="player_queue_title">继续播放</string>
     <string name="player_from_source">来自 %1$s</string>
     <string name="player_cast">投放</string>
@@ -295,7 +297,7 @@
     <string name="search_tab_lyrics">歌词</string>
     <string name="search_hint">搜索歌曲、歌手、歌单</string>
     <string name="search_hint_local_mode">本地模式下搜索不可用</string>
-    <string name="search_local_mode_note">本地模式下搜索不可用，本地歌曲在主页浏览。</string>
+    <string name="search_local_mode_note">本地模式下搜索不可用，本地歌曲在Home浏览。</string>
     <string name="search_searching">搜索中…</string>
     <string name="search_results">搜索结果</string>
     <string name="search_qq_artist_unsupported">QQ 歌手详情暂不支持</string>
@@ -545,7 +547,6 @@
     <string name="err_yt_empty_id">videoId 为空</string>
     <string name="err_yt_vr_failed">ANDROID_VR 失败</string>
     <string name="err_unknown">未知错误</string>
-    <string name="msg_retrospective_name">%1$d年%2$d月回顾</string>
     <string name="err_network">网络错误</string>
     <string name="stats_netease_hours">Netease %1$s</string>
     <string name="detail_resume">继续播放</string>

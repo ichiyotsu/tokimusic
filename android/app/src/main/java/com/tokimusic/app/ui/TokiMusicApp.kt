@@ -102,6 +102,8 @@ import androidx.fragment.app.FragmentActivity
 import com.tokimusic.app.ui.player.PlayerScreen
 import com.tokimusic.app.ui.playlists.PlaylistDetailScreen
 import com.tokimusic.app.ui.settings.SettingsOverlay
+import androidx.compose.ui.text.font.FontWeight
+import com.tokimusic.app.ui.theme.FredokaFamily
 import com.tokimusic.app.ui.theme.ThemePreferences
 import com.tokimusic.app.ui.theme.TokiGlassFade
 import com.tokimusic.app.ui.theme.TokiMusicTheme
@@ -135,7 +137,7 @@ import dev.chrisbanes.haze.rememberHazeState
  * 栏内容。Home = 主页歌单单列列表；Library = 音乐等级块 + 六个
  * 分区入口；Other（搜索等）= 无主栏，Pad 普通 4:6。
  */
-enum class PlaylistOrigin { Home, Library, Other }
+enum class PlaylistOrigin { Home, Library, LibraryRecent, Other }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -400,6 +402,10 @@ fun TokiMusicApp(
         // 只在三个 tab 页显示；MiniPlayer 仍留在底边（见 BottomChrome）。
         val isSecondLevel = albumId != null || qqAlbumMid != null || artistId != null || qqArtistMid != null || playlistId != null ||
             statsOpen || levelOpen || neteaseReportOpen || librarySection != null
+        // 本轮（0133）第 3 项：悬浮标题显示的是一级页页名
+        // （Home / Library）时用 Fredoka SemiBold；分区标题与
+        // 详情页标题不算页名（isPageNameTitle 纯函数判定）。
+        val pageNameTitle = isPageNameTitle(dest, isSecondLevel, pageTitle, defaultHomeSectionTitle, defaultLibraryTitle)
         val bottomNavVisible = !showPlayer && !isSecondLevel
         val onBack: (() -> Unit)? = when {
             showPlayer -> ({ showPlayer = false })
@@ -478,6 +484,9 @@ fun TokiMusicApp(
                                     // 放进悬浮标题栏（标题文字正后方），页面
                                     // 内容区不再单独放标题行。
                                     titleBadge = if (levelOpen) "beta" else null,
+                                    // 本轮（0133）第 3 项：页名标题用 Fredoka SemiBold。
+                                    titleFontFamily = if (pageNameTitle) FredokaFamily else null,
+                                    titleFontWeight = if (pageNameTitle) FontWeight.SemiBold else null,
                                     // 第三轮第 5 项：淡入/上移只作用在标题 chip 上
                                     // （titleAlpha/titleOffsetY），返回 chip 一直显示。
                                     titleAlpha = headerAlpha,
@@ -769,7 +778,48 @@ fun TokiMusicApp(
                                         // 来源为 Other 或手机时普通详情（Pad 4:6）。
                                         (key as? String)?.startsWith("playlist:") == true -> {
                                             val pid = (key as String).removePrefix("playlist:").toLong()
-                                            if (pad && playlistOrigin != PlaylistOrigin.Other) {
+                                            if (pad && (playlistOrigin == PlaylistOrigin.Home || playlistOrigin == PlaylistOrigin.LibraryRecent)) {
+                                                // 本轮（0136）第 6 + 9 条：1:4:5 封面栏
+                                                // 布局——最左「1」是纯封面窄栏（选中项
+                                                // 模糊光晕边框、长按右侧出名称、无收缩
+                                                // 按钮，见 PlaylistCoverRail），详情占
+                                                // 「9」并以 4:5 分信息/列表。Home 的栏
+                                                // 数据与原 HomeMasterPane 同一份（主页
+                                                // 推荐歌单交错序）；LibraryRecent 的栏
+                                                // 数据是资料库「最近添加」同一份
+                                                // myPlaylists。Library 来源维持 0132
+                                                // 的 2:3:5 不变（下方分支）。
+                                                val homeState by vm.home.collectAsState()
+                                                val recentPlaylists by vm.myPlaylists.collectAsState()
+                                                Row(Modifier.fillMaxSize()) {
+                                                    Box(Modifier.weight(1f).fillMaxHeight().padding(top = topPadding)) {
+                                                        com.tokimusic.app.ui.components.PlaylistCoverRail(
+                                                            playlists = if (playlistOrigin == PlaylistOrigin.Home) {
+                                                                com.tokimusic.app.ui.home.interleavePlaylists(homeState.playlists, homeState.qqPlaylists)
+                                                            } else {
+                                                                recentPlaylists
+                                                            },
+                                                            selectedId = pid,
+                                                            onOpenPlaylist = { playlistId = it },
+                                                            modifier = Modifier.fillMaxSize(),
+                                                        )
+                                                    }
+                                                    Box(Modifier.weight(9f).fillMaxHeight()) {
+                                                        PlaylistDetailScreen(
+                                                            vm, pid, bottomPadding,
+                                                            onTitle = { playlistTitle = it },
+                                                            onHeaderVisible = { detailHeaderVisible = it },
+                                                            onOpenArtist = { artistId = it },
+                                                            onOpenQqArtist = { qqArtistMid = it },
+                                                            onFavoriteAction = { playlistFavAction = it },
+                                                            pad = true,
+                                                            topPadding = topPadding,
+                                                            padInfoWeight = 4f,
+                                                            padListWeight = 5f,
+                                                        )
+                                                    }
+                                                }
+                                            } else if (pad && playlistOrigin != PlaylistOrigin.Other) {
                                                 Row(Modifier.fillMaxSize()) {
                                                     if (masterPaneVisible) {
                                                         Box(Modifier.weight(2f).fillMaxHeight()) {
@@ -869,6 +919,9 @@ fun TokiMusicApp(
                                             vm, topPadding, bottomPadding,
                                             onOpenSettings = { showSettings = true },
                                             onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Library },
+                                            // 本轮（0136）第 9 条：最近添加以
+                                            // LibraryRecent 来源打开（Pad 1:4:5）。
+                                            onOpenRecentPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.LibraryRecent },
                                             section = librarySection,
                                             onOpenSection = { librarySection = it },
                                             onCloseSection = { librarySection = null },

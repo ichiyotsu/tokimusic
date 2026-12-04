@@ -55,8 +55,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import com.tokimusic.app.ui.theme.InterFamily
+import com.tokimusic.app.ui.theme.fontFamilyForText
+import com.tokimusic.app.ui.theme.withInterRuns
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -344,6 +351,17 @@ fun ListeningStatsScreen(
 /** 折线图的一个点：label 是 x 轴短标签，fullLabel 是弹窗里的完整日期。 */
 private data class ChartPoint(val label: String, val fullLabel: String, val millis: Long, val showLabel: Boolean)
 
+/** 本轮（0133）第 2 条：与 TokiText 同口径的量测——底字体按文本
+ * 语言路由（fontFamilyForText，纯拉丁归 Inter），底字体非 Inter
+ * 时再叠数字/标点 Inter 段（withInterRuns，0132 第 11 条）。
+ * Canvas drawText 与量测后定位的弹窗共用，保证量画一致。 */
+private fun TextMeasurer.measureRouted(text: String, style: TextStyle): TextLayoutResult {
+    val family = fontFamilyForText(text, InterFamily)
+    val routed = style.copy(fontFamily = family)
+    return if (family == InterFamily) measure(text, routed)
+    else measure(AnnotatedString(text).withInterRuns(), routed)
+}
+
 /**
  * 0.1.17 第 10 项：折线图数据——含零的完整桶（monthDays / yearMonths
  * 只返回有数据的桶，图表不能用）。日档位取含 offset 那天的自然周
@@ -434,8 +452,10 @@ private fun ListeningChart(
     // 弹窗卡片尺寸：先用 TextMeasurer 量出两行文字再加内边距，
     // 定位一次算对，不靠 onSizeChanged 事后纠正（一帧跳变）。
     val tooltipSize: IntSize? = if (selectedPoint == null) null else remember(selectedPoint, tooltipTitleStyle, tooltipBodyStyle) {
-        val title = textMeasurer.measure(selectedPoint.fullLabel, tooltipTitleStyle)
-        val body = textMeasurer.measure(formatLongDuration(selectedPoint.millis), tooltipBodyStyle)
+        // 本轮（0133）第 2 条：量测与实际渲染（下方 TokiText）同口径
+        // （measureRouted），否则主题族量出的尺寸对不上、卡片偏大偏小。
+        val title = textMeasurer.measureRouted(selectedPoint.fullLabel, tooltipTitleStyle)
+        val body = textMeasurer.measureRouted(formatLongDuration(selectedPoint.millis), tooltipBodyStyle)
         val padX = with(density) { 24.dp.toPx() }.roundToInt()
         val padY = with(density) { 16.dp.toPx() }.roundToInt()
         val gap = with(density) { 2.dp.toPx() }.roundToInt()
@@ -487,7 +507,10 @@ private fun ListeningChart(
                 // x 轴标签：居中于点位，夹在画布边界内不溢出。
                 pts.forEachIndexed { i, pos ->
                     if (!points[i].showLabel) return@forEachIndexed
-                    val result = textMeasurer.measure(points[i].label, labelStyle)
+                    // 本轮（0133）第 2 条：Canvas drawText 不经 TokiText，
+                    // 样式里的主题族会让标签汉字落系统字体——measureRouted
+                    // 与 TokiText 同口径（语言底字体 + 数字/标点 Inter 段）。
+                    val result = textMeasurer.measureRouted(points[i].label, labelStyle)
                     val x = (pos.x - result.size.width / 2f)
                         .coerceIn(0f, (size.width - result.size.width).coerceAtLeast(0f))
                     drawText(result, topLeft = Offset(x, plotBottom + 8.dp.toPx()))

@@ -71,6 +71,7 @@ import com.tokimusic.app.data.local.displayName
 import com.tokimusic.app.data.AppStrings
 import com.tokimusic.app.data.local.localBucketOf
 import com.tokimusic.app.data.model.Album
+import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.data.model.Artist
 import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.ui.GridCellBounds
@@ -129,6 +130,11 @@ fun LibraryScreen(
     bottomPadding: Dp,
     onOpenSettings: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
+    // 本轮（0136）第 9 条：「最近添加」封面格专用的打开回调——非空
+    // 时最近添加走它（外层据此以 LibraryRecent 来源打开详情、Pad
+    // 上呈 1:4:5 封面栏布局）；为空时回退 onOpenPlaylist（原行为）。
+    // 只影响最近添加格，听歌排行与各分区内的歌单打开不走它。
+    onOpenRecentPlaylist: ((Long) -> Unit)? = null,
     // Round 3 item 2: controlled component — the open section lives in
     // TokiMusicApp so the floating title + back chip can drive it.
     section: LibrarySection?,
@@ -265,9 +271,68 @@ fun LibraryScreen(
         }
     }
     LaunchedEffect(activeLibraryTitle) { onSectionTitle(activeLibraryTitle) }
+    // 本轮（0136）第 8 条：以下统计量从一级页分支提升到分支外——
+    // Pad 主从布局下左栏（等级 + 六入口）在分区打开时也要渲染，
+    // 不再只属于「无分区」分支。口径与原一级页分支内逐字一致。
+    val loggedIn = profile != null
+    // 0.1.15 资料库同步：任一源登录即可进资料库各栏；只登录 QQ 时
+    // 网易云计数为 0、QQ 计数来自已拉取的资料库（拉取前为 0）。
+    val anyLoggedIn = loggedIn || qqLoggedIn
+    val likedCount = (if (loggedIn) mine.likeCount else 0) + (qqLibrary?.favSongs?.size ?: 0)
+    val playlistCount = (if (loggedIn) mine.playlistCount else 0) + (qqLibrary?.playlists?.size ?: 0)
+    // 0.1.13 第 23 项：等级 / 听歌时长按源显示——网易云用 mine.level /
+    // mine.estimatedListeningMinutes；本地模式用 tokimusic 的本地时长
+    // （Lv.1）。0.1.17 第 14 项：QQ 那行（QQ icon + 等级 + 听歌时长，
+    // QQ 无时长接口、时长恒为“—”）换成 tokimusic 行——本机累计听歌时长
+    // （PlaybackStatsStore.totalMinutes），点它打开听歌时长页；两源
+    // 都开时第二行是 tokimusic 行，单 QQ 档位也只显示这一行。
+    // 显示条件：网易云源需登录网易云，QQ 源需登录 QQ，本地模式总显示。
+    val statsVisible = when (effectiveStats) {
+        LibraryStatsSource.NETEASE -> loggedIn
+        LibraryStatsSource.QQ -> qqLoggedIn
+        LibraryStatsSource.BOTH -> loggedIn || qqLoggedIn
+        LibraryStatsSource.LOCAL -> true
+    }
+    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     // 第三轮第 14 项：列表上下边缘 32dp 淡出（与主页、歌单详情同款）。
     Box(Modifier.fillMaxSize()) {
-    if (section == LibrarySection.Local) {
+    if (pad) {
+        // 本轮（0136）第 8 条：Pad 主从布局——左栏（4）恒为一级页
+        // 左栏（等级 + 六入口，不随分区动），右区（6）随分区切换：
+        // 无分区 = 最近添加 + 听歌排行（0132 第 10 条原右栏内容）；
+        // 有分区 = 该分区内容直接在右区打开（本地页是独立组合、
+        // 同样进右区），不再整页跳转。导航语义：点左栏另一入口即
+        // 换右区内容；返回（顶栏返回钮/系统返回，外层处理）关分区
+        // 后右区回到最近添加 + 听歌排行。手机走下方原三分支不变。
+        Row(Modifier.fillMaxSize()) {
+            LazyColumn(
+                Modifier.weight(4f).fillMaxHeight(),
+                contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                librarySideItems(vm, statsVisible, effectiveStats, mine, localStats, loggedIn, anyLoggedIn, localMode, likedCount, playlistCount, onOpenLevelDetail, onOpenListeningStats, onOpenNeteaseReport, onOpenSection, onOpenSettings)
+            }
+            Box(Modifier.weight(6f).fillMaxHeight()) {
+                when {
+                    section == null -> LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        libraryRecentAndRankingItems(vm, myPlaylists, mine.record, loggedIn, showSourceBadge, screenWidthDp * 0.6f - 48f, 2, onOpenRecentPlaylist ?: onOpenPlaylist, onOpenArtist, { recentTitleY = it }, { recordTitleY = it })
+                    }
+                    section == LibrarySection.Local -> LocalLibraryPage(vm, topPadding, bottomPadding, onOpenPlaylist)
+                    else -> LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        librarySectionItems(section, sectionLikedSongs, sectionPlaylists, sectionArtists, sectionAlbums, mine.recent, profile?.uid ?: 0, sectionSource, showSourceBadge, vm, onOpenArtist, onOpenQqArtist, onOpenAlbum, onOpenPlaylist)
+                    }
+                }
+            }
+        }
+    } else if (section == LibrarySection.Local) {
         // 0.1.20 第 7 项：本地页是独立组合（要 SAF/权限启动器与订阅），
         // 不走下面的 LazyListScope 分区函数。
         LocalLibraryPage(vm, topPadding, bottomPadding, onOpenPlaylist)
@@ -282,91 +347,19 @@ fun LibraryScreen(
         // 头像入口在标题行右侧（见 TokiMusicApp）。
         // Round 3 item 2: no in-page back row — the floating header
         // (OverlayTitleHeader) carries the back chip + title now.
-        when (section) {
-            LibrarySection.Liked -> likedSongsSection(sectionLikedSongs, { id -> resolveArtistTap(sectionLikedSongs, id, onOpenArtist, onOpenQqArtist) }, false, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }) { song ->
-                val playable = sectionLikedSongs.filter { vm.songBlockedLabel(it) == null }
-                val idx = playable.indexOf(song)
-                if (idx >= 0) vm.play(playable, idx, AppStrings.getOrFallback(R.string.library_liked, "收藏"))
-            }
-            LibrarySection.Playlists -> playlistsSection(sectionPlaylists, profile?.uid ?: 0, false, onOpenPlaylist)
-            LibrarySection.Artists -> artistsSection(
-                sectionArtists,
-                onOpenArtist,
-                onOpenQqArtist,
-                followDaysLabel = { artist ->
-                    // 本轮（0127）第 16 条 b：关注天数只对 NeteaseMusic
-                    // 显示——数据来自 app 本地记录的关注时间（网易云
-                    // sublist 不提供关注时间戳，0.1.18 第 21 项起本地
-                    // 记录/首见补记）；无记录（0）时不显示，绝不编造。
-                    // QQ/YouTubeMusic 恒不显示。
-                    if (sectionSource == MusicSource.NETEASE) {
-                        val followMs = vm.artistFollowTimeMs(artist.id)
-                        if (followMs > 0L) AppStrings.getOrFallback(R.string.library_followed_days, "已关注 %1\$d 天", com.tokimusic.app.ui.artist.followDays(followMs, System.currentTimeMillis())) else null
-                    } else {
-                        null
-                    }
-                },
-            )
-            LibrarySection.Albums -> albumsSection(sectionAlbums, onOpenAlbum)
-            LibrarySection.Songs -> songsSection(mine.recent, { id -> resolveArtistTap(mine.recent, id, onOpenArtist, onOpenQqArtist) }, showSourceBadge, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }) { song ->
-                val playable = mine.recent.filter { vm.songBlockedLabel(it) == null }
-                val idx = playable.indexOf(song)
-                if (idx >= 0) vm.play(playable, idx, AppStrings.getOrFallback(R.string.library_songs, "歌曲"))
-            }
-            null -> {}
-        }
+        librarySectionItems(section, sectionLikedSongs, sectionPlaylists, sectionArtists, sectionAlbums, mine.recent, profile?.uid ?: 0, sectionSource, showSourceBadge, vm, onOpenArtist, onOpenQqArtist, onOpenAlbum, onOpenPlaylist)
     }
     } else {
-        val loggedIn = profile != null
-        // 0.1.15 资料库同步：任一源登录即可进资料库各栏；只登录 QQ 时
-        // 网易云计数为 0、QQ 计数来自已拉取的资料库（拉取前为 0）。
-        val anyLoggedIn = loggedIn || qqLoggedIn
-        val likedCount = (if (loggedIn) mine.likeCount else 0) + (qqLibrary?.favSongs?.size ?: 0)
-        val playlistCount = (if (loggedIn) mine.playlistCount else 0) + (qqLibrary?.playlists?.size ?: 0)
-        // 0.1.13 第 23 项：等级 / 听歌时长按源显示——网易云用 mine.level /
-        // mine.estimatedListeningMinutes；本地模式用 tokimusic 的本地时长
-        // （Lv.1）。0.1.17 第 14 项：QQ 那行（QQ icon + 等级 + 听歌时长，
-        // QQ 无时长接口、时长恒为“—”）换成 tokimusic 行——本机累计听歌时长
-        // （PlaybackStatsStore.totalMinutes），点它打开听歌时长页；两源
-        // 都开时第二行是 tokimusic 行，单 QQ 档位也只显示这一行。
-        // 显示条件：网易云源需登录网易云，QQ 源需登录 QQ，本地模式总显示。
-        val statsVisible = when (effectiveStats) {
-            LibraryStatsSource.NETEASE -> loggedIn
-            LibraryStatsSource.QQ -> qqLoggedIn
-            LibraryStatsSource.BOTH -> loggedIn || qqLoggedIn
-            LibraryStatsSource.LOCAL -> true
-        }
-        // 本轮（0132）第 10 条：Pad 一级页 4:6 分栏——左（4）等级 +
-        // 六入口、右（6）最近添加歌单 + 听歌排行（2 列）；手机仍单列。
-        // 两栏内容抽成 LazyListScope 函数（librarySideItems /
-        // libraryRecentAndRankingItems），与歌单详情三栏主栏共用。
-        val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-        if (pad) {
-            Row(Modifier.fillMaxSize()) {
-                LazyColumn(
-                    Modifier.weight(4f).fillMaxHeight(),
-                    contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    librarySideItems(vm, statsVisible, effectiveStats, mine, localStats, loggedIn, anyLoggedIn, localMode, likedCount, playlistCount, onOpenLevelDetail, onOpenListeningStats, onOpenNeteaseReport, onOpenSection, onOpenSettings)
-                }
-                LazyColumn(
-                    Modifier.weight(6f).fillMaxHeight(),
-                    contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    libraryRecentAndRankingItems(vm, myPlaylists, mine.record, loggedIn, showSourceBadge, screenWidthDp * 0.6f - 48f, 2, onOpenPlaylist, onOpenArtist, { recentTitleY = it }, { recordTitleY = it })
-                }
-            }
-        } else {
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                librarySideItems(vm, statsVisible, effectiveStats, mine, localStats, loggedIn, anyLoggedIn, localMode, likedCount, playlistCount, onOpenLevelDetail, onOpenListeningStats, onOpenNeteaseReport, onOpenSection, onOpenSettings)
-                libraryRecentAndRankingItems(vm, myPlaylists, mine.record, loggedIn, showSourceBadge, (screenWidthDp - 48).toFloat(), 1, onOpenPlaylist, onOpenArtist, { recentTitleY = it }, { recordTitleY = it })
-            }
+        // 手机一级页单列（统计量已提升到分支外，见 Box 前的注释）。
+        // 本轮（0136）第 8 条：Pad 分支已移到上方 if (pad) 主从布局，
+        // 此处只剩手机路径，内容与原单列逐字一致。
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            librarySideItems(vm, statsVisible, effectiveStats, mine, localStats, loggedIn, anyLoggedIn, localMode, likedCount, playlistCount, onOpenLevelDetail, onOpenListeningStats, onOpenNeteaseReport, onOpenSection, onOpenSettings)
+            libraryRecentAndRankingItems(vm, myPlaylists, mine.record, loggedIn, showSourceBadge, (screenWidthDp - 48).toFloat(), 1, onOpenRecentPlaylist ?: onOpenPlaylist, onOpenArtist, { recentTitleY = it }, { recordTitleY = it })
         }
     }
         Box(
@@ -382,6 +375,65 @@ fun LibraryScreen(
     }
 }
 
+
+/**
+ * 资料库分区内容（本轮 0136 第 8 条从 LibraryScreen 的整页分区
+ * LazyColumn 抽出）：五个分区（本地页是独立组合、不在此列）的
+ * LazyListScope 内容一份两用——手机整页分区列表与 Pad 右区（6）
+ * 分区列表共用，内容与行为逐字一致。
+ */
+internal fun LazyListScope.librarySectionItems(
+    section: LibrarySection?,
+    sectionLikedSongs: List<Song>,
+    sectionPlaylists: List<Playlist>,
+    sectionArtists: List<Artist>,
+    sectionAlbums: List<Album>,
+    recentSongs: List<Song>,
+    profileUid: Long,
+    sectionSource: MusicSource,
+    showSourceBadge: Boolean,
+    vm: AppViewModel,
+    onOpenArtist: (Long) -> Unit,
+    onOpenQqArtist: (String) -> Unit,
+    onOpenAlbum: (Long) -> Unit,
+    onOpenPlaylist: (Long) -> Unit,
+) {
+    when (section) {
+        LibrarySection.Liked -> likedSongsSection(sectionLikedSongs, { id -> resolveArtistTap(sectionLikedSongs, id, onOpenArtist, onOpenQqArtist) }, false, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }) { song ->
+            val playable = sectionLikedSongs.filter { vm.songBlockedLabel(it) == null }
+            val idx = playable.indexOf(song)
+            if (idx >= 0) vm.play(playable, idx, AppStrings.getOrFallback(R.string.library_liked, "收藏"))
+        }
+        LibrarySection.Playlists -> playlistsSection(sectionPlaylists, profileUid, false, onOpenPlaylist)
+        LibrarySection.Artists -> artistsSection(
+            sectionArtists,
+            onOpenArtist,
+            onOpenQqArtist,
+            followDaysLabel = { artist ->
+                // 本轮（0127）第 16 条 b：关注天数只对 NeteaseMusic
+                // 显示——数据来自 app 本地记录的关注时间（网易云
+                // sublist 不提供关注时间戳，0.1.18 第 21 项起本地
+                // 记录/首见补记）；无记录（0）时不显示，绝不编造。
+                // QQ/YouTubeMusic 恒不显示。
+                if (sectionSource == MusicSource.NETEASE) {
+                    val followMs = vm.artistFollowTimeMs(artist.id)
+                    // 本轮（0136）第 4 条：与歌手页同口径——补记
+                    // （seeded）的记录不是真实关注时刻，不显示天数。
+                    if (followMs > 0L && !vm.artistFollowSeeded(artist.id)) AppStrings.getOrFallback(R.string.library_followed_days, "已关注 %1\$d 天", com.tokimusic.app.ui.artist.followDays(followMs, System.currentTimeMillis())) else null
+                } else {
+                    null
+                }
+            },
+        )
+        LibrarySection.Albums -> albumsSection(sectionAlbums, onOpenAlbum)
+        LibrarySection.Songs -> songsSection(recentSongs, { id -> resolveArtistTap(recentSongs, id, onOpenArtist, onOpenQqArtist) }, showSourceBadge, onLongPressSong = { vm.openSongActions(it) }, blockedLabel = { vm.songBlockedLabel(it) }) { song ->
+            val playable = recentSongs.filter { vm.songBlockedLabel(it) == null }
+            val idx = playable.indexOf(song)
+            if (idx >= 0) vm.play(playable, idx, AppStrings.getOrFallback(R.string.library_songs, "歌曲"))
+        }
+        else -> {}
+    }
+}
 
 /**
  * 资料库一级页左栏内容（本轮 0132 第 10 条抽出）：等级块（StatsPair）
@@ -413,6 +465,8 @@ internal fun LazyListScope.librarySideItems(
                     minutes = if (loggedIn) formatHours(mine.estimatedListeningMinutes) else "—",
                     // 0.1.17 第 17 项：网易云行点听歌时长进收听报告页。
                     onMinutesClick = onOpenNeteaseReport,
+                    // 本轮（0136）第 4 条：估算徽章（见 StatsPair 注释）。
+                    minutesBadge = stringResource(R.string.library_estimate_badge),
                 )
                 LibraryStatsSource.QQ -> StatsPair(
                     level = "Lv.${localStats.level}",
@@ -442,6 +496,8 @@ internal fun LazyListScope.librarySideItems(
                         onMinutesClick = onOpenNeteaseReport,
                         leadingIconRes = R.drawable.ic_source_netease,
                         modifier = Modifier.fillMaxWidth(),
+                        // 本轮（0136）第 4 条：估算徽章（见 StatsPair 注释）。
+                        minutesBadge = stringResource(R.string.library_estimate_badge),
                     )
                     StatsPair(
                         level = "Lv.${localStats.level}",
@@ -1227,6 +1283,11 @@ private fun StatsPair(
     minutes: String,
     onMinutesClick: (() -> Unit)? = null,
     onLevelClick: (() -> Unit)? = null,
+    // 本轮（0136）第 4 条：听歌时长标签后的小徽章（与 levelBadge
+    // 同款）——网易云行传「估算」：该数字是听歌排行 × 时长的估算
+    // （网易云无权威总时长字段），不能裸数字冒充精确值；本地行
+    // 是精确统计，不传。
+    minutesBadge: String? = null,
     // 本轮（0126）第 3 项：资料库等级块不再放进度条（0125 时只留了
     // 进度条），进度与积分只在等级详情页出现；块里只剩线条图标、
     // Lv.x 与「音乐等级」标签，标签后加与详情页标题栏同款 beta
@@ -1250,7 +1311,7 @@ private fun StatsPair(
         // 的真实等级）；未登录 / 未取到时显示 —。
         // 第五轮第 23 项：删掉左边的“收藏歌曲”卡；听歌时长放
         // 等级右边，单位 h、可带一位小数（如 1537.5h）；点卡仍进时长页。
-        StatCard(stringResource(R.string.library_listening_time), minutes, Modifier.weight(1f), onClick = onMinutesClick)
+        StatCard(stringResource(R.string.library_listening_time), minutes, Modifier.weight(1f), onClick = onMinutesClick, labelBadge = minutesBadge)
     }
 }
 

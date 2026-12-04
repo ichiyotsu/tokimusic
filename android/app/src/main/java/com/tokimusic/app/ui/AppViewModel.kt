@@ -55,11 +55,11 @@ enum class AuthState { Unknown, LoggedIn, LoggedOut, Expired, Offline }
 data class HomeUiState(val loading: Boolean = true, val error: Boolean = false, val loggedIn: Boolean = false, val daily: List<Song> = emptyList(), val radar: List<Song> = emptyList(), val playlists: List<Playlist> = emptyList(), val newSongs: List<Song> = emptyList(), val searchResults: List<Song> = emptyList(), val searchPlaylists: List<Playlist> = emptyList(), val searching: Boolean = false, /** Sixth round, batch 2 (dual-source display): QQ sections, loaded in parallel with the NetEase ones; empty when QQ is off. */ val qqToplist: List<Playlist> = emptyList(), val qqPlaylists: List<Playlist> = emptyList(), val qqNewSongs: List<Song> = emptyList(), /** Search: NetEase artists (Artist) vs QQ artists (QqArtist — 0.1.15 第 2 项起可点进 QQ 歌手页）。 */ val searchArtists: List<Artist> = emptyList(), val searchQqArtists: List<QqArtist> = emptyList(), val searchSource: MusicSource = MusicSource.NETEASE, /** 0.1.15 第 15 项：QQ 每日推荐 / 私人雷达（每日需登录，雷达匿名可用；空时主页不显示对应卡片）。 */ val qqDaily: List<Song> = emptyList(), val qqRadar: List<Song> = emptyList(), /** Pull-to-refresh state (shares loadHome with cold start). */ val isPullRefreshing: Boolean = false, /** Local player (item 20): both network sources off → only local files. */ val localMode: Boolean = false, val localSongs: List<Song> = emptyList(),
     /** 0.1.20 第 11 项：歌词搜索结果（网易云 cloudsearch type=1006；QQ 无歌词搜索恒空）。 */
     val searchLyricResults: List<Song> = emptyList(),
-    /** 0.1.20 第 6 项：回顾歌单——(monthKey, 该月 top 歌已解析列表)，月份倒序。 */
-    val retrospectives: List<Pair<Int, List<Song>>> = emptyList(),
-    /** 音乐记忆 = 当前月回顾歌单（0124 第 11 项起，0127 第 18 条改为当前月实时派生；作者 TokiMusic）；memoryMonthKey 为 0 表示当月无数据（页面走空态）。 */
+    /** 音乐记忆（当前月，0124 第 11 项起，0127 第 18 条改为当前月实时派生；作者 TokiMusic。本轮 0134 起它就是唯一的回顾功能，原「回顾歌单」已删除）；memoryMonthKey 为 0 表示当月无数据（页面走空态）。 */
     val memorySongs: List<Song> = emptyList(),
-    val memoryMonthKey: Int = 0)
+    val memoryMonthKey: Int = 0,
+    /** 本轮（0134）第 5 条：网易云推荐全池（personalized 池按刷新计数整表旋转，不走 12 张窗口截断）——Pad 主页网格按宽度取数用；手机与详情主栏仍用 playlists 的 12 张窗口。 */
+    val playlistsFull: List<Playlist> = emptyList())
 data class MineUiState(val profile: UserProfile? = null, val likeCount: Int = 0, val playlistCount: Int = 0, val record: List<RecordItem> = emptyList(), val recent: List<Song> = emptyList(), val estimatedListeningMinutes: Long = 0, val level: Int? = null)
 
 /** 单个来源的资料库统计（0.1.13 第 23 项）：等级 + 听歌分钟数；minutes 为 null 表示该源没有时长数据（QQ 暂无时长接口），显示 "—"。 */
@@ -77,7 +77,7 @@ data class StorageStats(val totalBytes: Long, val cacheBytes: Long, val buckets:
  * 已导入全部、-9 = Device 桶已导入全部（歌单名按全局文本规范：
  * NeteaseMusic / QQMusic / Device；-9 只在桶里有歌时才出现在主页
  * 与本地页）。与每日 -1 / 雷达 -2 / QQ 每日 -3 / QQ 雷达 -4、
- * 回顾歌单 -(100+monthKey) 不冲突。
+ * 音乐记忆 -(700+monthKey) 不冲突。
  */
 const val LOCAL_NETEASE_PLAYLIST_ID = -7L
 const val LOCAL_QQ_PLAYLIST_ID = -8L
@@ -86,6 +86,21 @@ const val LOCAL_DOWNLOAD_PLAYLIST_ID = -9L
 /** 关注歌手 id 集合的纯切换（0.1.13 第 24 项，JVM 单测覆盖）：已关注则去掉，未关注则加上。 */
 fun toggleFollowedIds(ids: Set<Long>, id: Long): Set<Long> =
     if (id in ids) ids - id else ids + id
+
+/**
+ * 本轮（0136）第 4 条：旧存量关注时间的「补记批次」识别（纯函数，
+ * JVM 单测覆盖）。loadArtists 的补记在同一遍里给所有缺记录的歌手
+ * 写同一个 now 毫秒值；在 App 内逐个点关注写下的时间则各不相同。
+ * 故：与他人共享同一时间戳的记录必是补记批次（两人同毫秒点关注
+ * 在现实中不可能），单例时间戳无法区分、保持原样。此判定只用来
+ * 给存量记录补打 seeded 标记（见 SettingsStore.artistFollowSeeded），
+ * 识别不了的边界（两次不同步之间只新增一位歌手时补记是单例）如
+ * 实记入 NOTES，不假装全覆盖。
+ */
+fun backfilledFollowIds(timesByArtist: Map<Long, Long>): Set<Long> {
+    val counts = timesByArtist.values.filter { it > 0L }.groupingBy { it }.eachCount()
+    return timesByArtist.entries.filter { it.value > 0L && (counts[it.value] ?: 0) >= 2 }.map { it.key }.toSet()
+}
 
 /** Music source (sixth round, item 19/20): the two login sources plus the local player. Moved to the model layer (see Models.kt) so QQ playback routing can live outside the UI. */
 
@@ -124,7 +139,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // 用户口径恢复）：关 = 推荐歌单 / 推荐新歌按所选音乐源的默认内容
     // 与顺序，画像不干预；开 = 口味画像重排介入（rerankHomeByTaste）。
     // 主页独立「算法推荐」分区不恢复（0.1.21 撤区保留）。播放事件
-    // 记录不受此开关影响（0.1.20 起常开，供回顾歌单与画像积累）。
+    // 记录不受此开关影响（0.1.20 起常开，供音乐记忆与画像积累）。
     private val _algorithmRecommendEnabled = MutableStateFlow(store.algorithmRecommendEnabled)
     val algorithmRecommendEnabled: StateFlow<Boolean> = _algorithmRecommendEnabled
     /** 源原始顺序的四组推荐列表（loadHome 落盘时存）：关开关时据此
@@ -141,6 +156,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private data class RawRecommend(
         val playlists: List<Playlist>, val newSongs: List<Song>,
         val qqPlaylists: List<Playlist>, val qqNewSongs: List<Song>,
+        val playlistsFull: List<Playlist> = emptyList(),
     )
     /** 开关实时生效：开 → 立即对当前主页推荐重排；关 → 立即还原源原始顺序（不走网络）。 */
     fun setAlgorithmRecommendEnabled(enabled: Boolean) {
@@ -154,6 +170,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _home.value = _home.value.copy(
                 playlists = raw.playlists, newSongs = raw.newSongs,
                 qqPlaylists = raw.qqPlaylists, qqNewSongs = raw.qqNewSongs,
+                playlistsFull = raw.playlistsFull,
             )
         }
     }
@@ -162,7 +179,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 推荐歌单画像打分缓存（歌单 id → 分数），避免每次 loadHome 重拉曲目。 */
     private val playlistScoreCache = HashMap<Long, Double>()
 
-    // ---- 0.1.20：本地音乐库（第 7/8 项）+ 回顾（第 6 项）+ 本地模式生成歌单（第 5 项）----
+    // ---- 0.1.20：本地音乐库（第 7/8 项）+ 音乐记忆（第 6 项，原「回顾」）+ 本地模式生成歌单（第 5 项）----
     private val localLibraryStore = com.tokimusic.app.data.local.LocalLibraryStore(getApplication())
     private val localImporter = com.tokimusic.app.data.local.LocalImporter(getApplication())
     private val songCache = com.tokimusic.app.data.SongCacheStore(getApplication())
@@ -642,7 +659,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * 本轮（0124）第 10 项：听歌统计页「常听歌曲」——某时间区间内
      * 播放次数 top 的歌曲（已解析为 Song），口径见
-     * Retrospective.topSongsInRange；解析走回顾同路（缓存 + 网易云
+     * Retrospective.topSongsInRange；解析走音乐记忆同路（缓存 + 网易云
      * songDetail 兜底，本地模式不联网兜底，本地歌走登记表）。
      */
     suspend fun frequentSongs(startMs: Long, endMs: Long, limit: Int = 5): List<Pair<Song, com.tokimusic.app.player.Retrospective.PlayCount>> {
@@ -713,51 +730,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private var retrospectiveJob: Job? = null
+    private var musicMemoryJob: Job? = null
 
     /**
-     * 第 6 项：回顾歌单刷新——PlayEventLog 按月聚合（过去月份、每月
-     * 不同歌曲 ≥10 才生成），歌曲对象经 SongCacheStore 解析，网易云
-     * 缓存缺失的批量走 songDetail 兜底；仍解析不到的跳过（覆盖限制
-     * 见 NOTES）。
+     * 音乐记忆刷新——PlayEventLog 按月聚合（当前月），歌曲对象经
+     * SongCacheStore 解析，网易云缓存缺失的批量走 songDetail 兜底；
+     * 仍解析不到的跳过（覆盖限制见 NOTES）。
      *
-     * 本轮（0127）第 18 条重做「音乐记忆」的生命周期（此前写死
-     * 2026 年 10 月 + 只在启动时刷新一次，用户当月播的歌永远进不
-     * 去、卡片恒空——本条的根因）：
+     * 本轮（0127）第 18 条定版的生命周期（此前写死 2026 年 10 月 +
+     * 只在启动时刷新一次，用户当月播的歌永远进不去、卡片恒空——
+     * 本条的根因）：
      * - 音乐记忆 = 当前月：monthTopCounts(当前月键）从事件日志实时
      *   派生，新事件落库即触发重算（init 里的 changeCount 订阅）。
      * - 冻结不靠快照：事件按 playedAtMs 的 monthKey 分桶——月末
      *   23:59 前的事件属本月、次月 0 点起属下月，天然截止；跨月后
-     *   本月键不再是当前月，记忆卡自动换到新月，旧月转入「回顾」
-     *   （monthlyTopMerged 的过去月份派生，事件 + 瘦身聚合无损
-     *   合并，派生结果不再变化 = 冻结）。
+     *   本月键不再是当前月，记忆卡自动换到新月。
      * - 不设 ≥10 门槛（当月有多少算多少；无数据时 memoryMonthKey
      *   保持 0，页面走空态，绝不编造歌曲）。
+     *
+     * 本轮（0134）：原「回顾歌单」（过去月份逐月成卡）已删除——
+     * 回顾即音乐记忆，本函数不再计算过去月份。
      */
-    fun refreshRetrospectives() {
-        retrospectiveJob?.cancel()
-        retrospectiveJob = viewModelScope.launch {
+    fun refreshMusicMemory() {
+        musicMemoryJob?.cancel()
+        musicMemoryJob = viewModelScope.launch {
             val events = withContext(Dispatchers.IO) { player.playEventLog.recentEvents(20_000) }
             // 0.1.21 瘦身后：原始事件 + 月度聚合合并出数（先聚合再剪，
-            // 回顾按月数据不丢）；口径见 Retrospective.monthlyTopMerged。
+            // 按月数据不丢）；口径见 Retrospective.monthTopCounts。
             val aggregates = withContext(Dispatchers.IO) { player.playEventLog.monthlySongAggregates() }
             val nowMs = System.currentTimeMillis()
-            val monthly = com.tokimusic.app.player.Retrospective.monthlyTopMerged(
-                events, aggregates, nowMs,
-            )
             // 音乐记忆指向当前月（0127 第 18 条；原 0124 第 11 项写死
             // 2026 年 10 月，已废）。
             val memoryKey = com.tokimusic.app.player.Retrospective.monthKey(nowMs)
             val memoryCounts = com.tokimusic.app.player.Retrospective.monthTopCounts(
                 events, aggregates, memoryKey,
             )
-            if (monthly.isEmpty() && memoryCounts.isEmpty()) {
-                _home.value = _home.value.copy(retrospectives = emptyList(), memorySongs = emptyList(), memoryMonthKey = 0)
+            if (memoryCounts.isEmpty()) {
+                _home.value = _home.value.copy(memorySongs = emptyList(), memoryMonthKey = 0)
                 return@launch
             }
             val cache = withContext(Dispatchers.IO) { songCache.all() }
             val byKey = cache.associateBy { it.source to it.id }
-            val missingNetease = (monthly.flatMap { it.second } + memoryCounts)
+            val missingNetease = memoryCounts
                 .filter { it.source == "NETEASE" }
                 .map { it.songId }
                 .filter { (MusicSource.NETEASE to it) !in byKey }
@@ -769,41 +783,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 emptyList()
             }
             val fetchedById = fetched.associateBy { it.id }
-            val resolved = monthly.map { (monthKey, counts) ->
-                monthKey to counts.mapNotNull { count ->
-                    val source = runCatching { MusicSource.valueOf(count.source) }.getOrNull()
-                        ?: return@mapNotNull null
-                    byKey[source to count.songId] ?: fetchedById[count.songId]
-                }
-            }.filter { it.second.isNotEmpty() }
             val memoryResolved = memoryCounts.mapNotNull { count ->
                 val source = runCatching { MusicSource.valueOf(count.source) }.getOrNull()
                     ?: return@mapNotNull null
                 byKey[source to count.songId] ?: fetchedById[count.songId]
             }
             _home.value = _home.value.copy(
-                retrospectives = resolved,
                 memorySongs = memoryResolved,
                 memoryMonthKey = if (memoryResolved.isNotEmpty()) memoryKey else 0,
             )
         }
     }
 
-    /** 回顾歌单详情（虚拟 id → 月份）：PlaylistsScreen 的详情分支用。 */
-    fun retrospectiveDetail(monthKey: Int): Pair<Playlist, List<Song>>? {
-        val songs = _home.value.retrospectives.firstOrNull { it.first == monthKey }?.second ?: return null
-        val playlist = Playlist(
-            id = com.tokimusic.app.player.Retrospective.playlistId(monthKey),
-            name = AppStrings.getOrFallback(R.string.msg_retrospective_name, "%1\$d年%2\$d月回顾", com.tokimusic.app.player.Retrospective.yearOf(monthKey), com.tokimusic.app.player.Retrospective.monthOf(monthKey)),
-            coverUrl = "",
-            trackCount = songs.size,
-            creatorName = "TokiMusic",
-            source = MusicSource.LOCAL,
-        )
-        return playlist to songs
-    }
-
-    /** 音乐记忆详情（当月，0127 第 18 条）——名字与作者按用户口径（如「11'26 音乐记忆」/ TokiMusic），与普通回顾歌单分开。 */
+    /** 音乐记忆详情（当月，0127 第 18 条）——名字与作者按用户口径（如「11'26 音乐记忆」/ TokiMusic）。 */
     fun memoryDetail(monthKey: Int): Pair<Playlist, List<Song>>? {
         if (_home.value.memoryMonthKey != monthKey) return null
         val songs = _home.value.memorySongs
@@ -937,8 +929,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * 0.1.21：口味画像构建（常开基础设施）——播放事件 + 月度歌手聚合
-     * 的回顾信号 + 喜欢 + 关注。原始事件被瘦身剪除后，过去月份的
-     * top 歌手从聚合表回喂（与 TasteProfile 内部的回顾信号同权重，
+     * 的历史月份信号 + 喜欢 + 关注。原始事件被瘦身剪除后，过去月份的
+     * top 歌手从聚合表回喂（与 TasteProfile 内部的历史月份信号同权重，
      * 且按不变量不会与原始事件重复计）。
      */
     private suspend fun buildTasteProfile(): Map<String, Double> {
@@ -1069,10 +1061,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return positive + zero + tail
         }
         val playlists = rankPlaylists(raw?.playlists ?: home.playlists)
+        val playlistsFull = rankPlaylists(raw?.playlistsFull ?: home.playlistsFull)
         val qqPlaylists = rankPlaylists(raw?.qqPlaylists ?: home.qqPlaylists)
         _home.value = _home.value.copy(
             newSongs = newSongs, qqNewSongs = qqNewSongs,
             playlists = playlists, qqPlaylists = qqPlaylists,
+            playlistsFull = playlistsFull,
         )
     }
 
@@ -1289,16 +1283,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (ran) store.playLogLastCompactMs = now
         }
-        // 本轮（0127）第 18 条：新播放事件落库 → 重算回顾 / 音乐记忆。
-        // 此前 refreshRetrospectives 只在启动登录校验后跑一次，会话内
+        // 本轮（0127）第 18 条：新播放事件落库 → 重算音乐记忆。
+        // 此前 refreshMusicMemory 只在启动登录校验后跑一次，会话内
         // 新播的歌永远进不了音乐记忆（且记忆月份写死 2026 年 10 月，
-        // 见 refreshRetrospectives 注释）。collectLatest + 800ms 静置
+        // 见 refreshMusicMemory 注释）。collectLatest + 800ms 静置
         // 合并连发（切歌连发多条事件时只重算最后一次）。
         viewModelScope.launch {
             player.playEventLog.changeCount.collectLatest { count ->
                 if (count == 0L) return@collectLatest
                 delay(800)
-                refreshRetrospectives()
+                refreshMusicMemory()
             }
         }
         // 0.1.17 第 12 / 13 项：实时歌词推送 + 听歌上报累计（同一 500ms 循环）。
@@ -1483,8 +1477,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // The uid is only known after login-status resolves, so the login-gated
         // home sections (daily / radar) load here, not in init's first pass.
         loadHome()
-        // 0.1.20 第 6 项：回顾歌单随启动刷新一次（纯本地数据，不依赖登录）。
-        refreshRetrospectives()
+        // 0.1.20 第 6 项：音乐记忆随启动刷新一次（纯本地数据，不依赖登录）。
+        refreshMusicMemory()
     }
 
     private suspend fun loadHome(refresh: Boolean = false): Boolean {
@@ -1539,6 +1533,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // 本轮（0127）第 19 条：网易云取池的第 recommendRotation
                 // 个 12 张窗口；QQ 整表左旋（步长 6），每次刷新起点不同。
                 playlists = com.tokimusic.app.ui.home.rotateRecommendWindow(pls ?: emptyList(), recommendRotation, 12),
+                // 本轮（0134）第 5 条：全池另存整表旋转版（与窗口同起点），
+                // 供 Pad 网格按宽度取数——否则 Pad 上一行永远只有
+                // 12 ÷ 2 行 = 6 列（窗口截断就是「6 个」的实际来源）。
+                playlistsFull = com.tokimusic.app.ui.home.rotateRecommendList(pls ?: emptyList(), recommendRotation, 12),
                 newSongs = news ?: emptyList(),
                 qqToplist = qqTopD.await() ?: emptyList(),
                 qqPlaylists = com.tokimusic.app.ui.home.rotateRecommendList(qqPls ?: emptyList(), recommendRotation, 6),
@@ -1554,6 +1552,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             homeRawRecommend = RawRecommend(
                 playlists = _home.value.playlists, newSongs = _home.value.newSongs,
                 qqPlaylists = _home.value.qqPlaylists, qqNewSongs = _home.value.qqNewSongs,
+                playlistsFull = _home.value.playlistsFull,
             )
             if ((neEnabled || qqEnabledNow) && _algorithmRecommendEnabled.value) {
                 runCatching { rerankHomeByTaste() }
@@ -1572,7 +1571,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Playlist detail, routed by id namespace (sixth round, batch 2): QQ diss / toplist synthetic ids go to QqClient, everything else to NetEase. */
     suspend fun playlistDetail(id: Long): Pair<Playlist, List<Song>> {
-        // 0.1.21：本地源歌单（-7/-8）与回顾歌单（-(100+monthKey)）是
+        // 0.1.21：本地源歌单（-7/-8）与音乐记忆（-(700+monthKey)）是
         // 虚拟歌单，曲目在 VM 状态里，先于一切网络路由返回。
         // 本轮：本地歌单返回前先走在线封面回落（本地模式不触发）。
         localSourceDetail(id)?.let { (pl, songs) -> return pl to fillLocalOnlineCovers(songs) }
@@ -1580,9 +1579,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         downloadedPlaylistDetail(id)?.let { return it }
         com.tokimusic.app.player.Retrospective.memoryMonthKeyOf(id)?.let { key ->
             memoryDetail(key)?.let { return it }
-        }
-        com.tokimusic.app.player.Retrospective.monthKeyOfPlaylist(id)?.let { key ->
-            retrospectiveDetail(key)?.let { return it }
         }
         val dissid = QqPlaylistIds.dissidOf(id)
         val topId = QqPlaylistIds.topIdOf(id)
@@ -1949,7 +1945,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun play(songs: List<Song>, index: Int, sourceName: String? = null, sourceKey: String? = null) = viewModelScope.launch {
         val first = songs.getOrNull(index) ?: return@launch
-        // 0.1.20：队列里的歌写入歌曲缓存——回顾/重温回顾靠它把播放
+        // 0.1.20：队列里的歌写入歌曲缓存——音乐记忆靠它把播放
         // 事件的 id 还原成完整歌曲对象（事件只来自播放，播过的必在）。
         withContext(Dispatchers.IO) { runCatching { songCache.putAll(songs) } }
         // Only the song being started gets its URL up front; the rest of the
@@ -2460,12 +2456,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // 0.1.18 第 21 项：关注时间本地补记——已关注但没有本地
                     // 记录的（升级前就关注的），以 app 首次在 sublist 里看到
                     // 该 id 的时间为准（即这次加载的时间）。
+                    // 本轮（0136）第 4 条：补记的时间不是真实关注时间
+                    // （网易云无此字段、无法同步），必须打 seeded 标记，
+                    // UI 不拿它算天数（见 SettingsStore.artistFollowSeeded）。
                     val now = System.currentTimeMillis()
                     it.forEach { artist ->
                         if (store.artistFollowTimeMs(artist.id) == 0L) {
                             store.setArtistFollowTimeMs(artist.id, now)
+                            store.setArtistFollowSeeded(artist.id, true)
                         }
                     }
+                    // 本轮（0136）第 4 条存量迁移：本轮之前写入的记录没有
+                    // seeded 标记——用「同批同毫秒」特征识别补记批次并
+                    // 补打标记（纯函数 backfilledFollowIds，只打不摘：
+                    // 在 App 内重关过的记录时间戳是新单例、不会被误伤）。
+                    val storedTimes = it.associate { a -> a.id to store.artistFollowTimeMs(a.id) }
+                    backfilledFollowIds(storedTimes).forEach { id -> store.setArtistFollowSeeded(id, true) }
                 }
                 .onFailure { _artists.value = emptyList() }
             // 0.1.13 第 24 项：关注态与关注列表同源。
@@ -2481,6 +2487,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** 0.1.18 第 21 项：本地记录的关注时间（0 = 无记录）；歌手页算"已关注 X 天"。 */
     fun artistFollowTimeMs(id: Long): Long = store.artistFollowTimeMs(id)
 
+    /** 本轮（0136）第 4 条：该关注时间是否为首次同步补记（非真实
+     * 关注时刻）——补记的记录 UI 不显示关注天数。 */
+    fun artistFollowSeeded(id: Long): Boolean = store.artistFollowSeeded(id)
+
     /** 0.1.13 第 24 项：关注 / 取消关注歌手——先调服务端，成功才翻本地态；失败只提示，不动状态。 */
     fun toggleFollowArtist(id: Long) = viewModelScope.launch {
         val following = id in _followedArtistIds.value
@@ -2490,8 +2500,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // 0.1.18 第 21 项：关注成功记下关注时间（服务端没有这个字段，
             // 见 SettingsStore.artistFollowTimeMs）；取消关注成功清掉，
             // 重新关注重新计时。
-            if (!following) store.setArtistFollowTimeMs(id, System.currentTimeMillis())
-            else store.clearArtistFollowTimeMs(id)
+            // 本轮（0136）第 4 条：在 App 内关注写的是真实时刻，清
+            // seeded 标记；取关则时间与标记一并清掉。
+            if (!following) {
+                store.setArtistFollowTimeMs(id, System.currentTimeMillis())
+                store.clearArtistFollowSeeded(id)
+            } else {
+                store.clearArtistFollowTimeMs(id)
+                store.clearArtistFollowSeeded(id)
+            }
             _userMessage.value = if (following) AppStrings.getOrFallback(R.string.msg_unfollowed, "已取消关注") else AppStrings.getOrFallback(R.string.msg_followed, "已关注")
         } else {
             _userMessage.value = if (store.cookie.isBlank()) AppStrings.getOrFallback(R.string.msg_login_netease_first, "请先登录 NeteaseMusic") else AppStrings.getOrFallback(R.string.msg_follow_failed, "关注失败，请重试")

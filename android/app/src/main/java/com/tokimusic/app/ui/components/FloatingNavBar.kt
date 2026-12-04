@@ -32,10 +32,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tokimusic.app.R
 import com.tokimusic.app.ui.Dest
 import com.tokimusic.app.ui.pressScale
+import com.tokimusic.app.ui.theme.FredokaFamily
 import com.tokimusic.app.ui.theme.tokiPillColor
 
 data class NavBarEntry(val dest: Dest, val icon: ImageVector, val label: Int)
@@ -173,7 +175,10 @@ private fun NavItem(entry: NavBarEntry, selected: Boolean, onSelect: (Dest) -> U
     // colorScheme.onSurface——深色方案 onSurface = 白（与原 TokiNavIcon
     // 一字不变），浅色方案 = 墨色，白底栏上不再白 icon 白底。
     val iconTint = scheme.onSurface
-    TokiLongPressLabel(label) {
+    // 本轮（0133）第 3 项：胶囊本体是纯图标（0.1.19 形态），它唯一
+    // 会渲染出来的文字就是长按标签——页名标签（Home / Library）
+    // 在这里用 Fredoka SemiBold，与悬浮标题栏的页名同款。
+    TokiLongPressLabel(label, labelFontFamily = FredokaFamily, labelFontWeight = FontWeight.SemiBold) {
         Box(
             modifier = Modifier
                 .size(width = 64.dp, height = 56.dp)

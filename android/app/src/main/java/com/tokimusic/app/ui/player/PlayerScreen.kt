@@ -8,6 +8,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -69,7 +70,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -93,6 +94,7 @@ import androidx.compose.material3.SliderState
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -153,6 +155,7 @@ import com.tokimusic.app.ui.components.ArtistTapTarget
 import com.tokimusic.app.ui.components.SourceIcon
 import com.tokimusic.app.ui.components.artistTapTarget
 import com.tokimusic.app.ui.theme.LocalDarkTheme
+import com.tokimusic.app.ui.theme.moreSheetGlassFallback
 import com.tokimusic.app.ui.theme.moreSheetGlassVeil
 import com.tokimusic.app.ui.theme.tokiContentGlassMiniPlayer
 import com.tokimusic.app.ui.components.fadingEdges
@@ -166,6 +169,7 @@ import com.tokimusic.app.ui.theme.TokiPlayKeyIcon
 import com.tokimusic.app.ui.theme.CoverColors
 import com.tokimusic.app.ui.theme.TokiScrollChipBackdrop
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -770,28 +774,37 @@ fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, cov
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        // 本轮（0136）第 5 条：封面边长取一次，控制簇套
+                        // 同宽容器——旧实现控制簇占满列内宽、比封面宽
+                        // 一圈；现在进度条与按钮行的左右缘与封面严丝
+                        // 对齐。封面宽自带 328dp 下限（控制行硬下限，
+                        // 见 padPlayerCoverWidthDp），同宽容器不会裁
+                        // 按钮。
+                        val padCoverWidth = padPlayerCoverWidthDp(padLeftWidth.value - 48f).dp
                         PlayerCoverArt(
                             song, coverCorner,
                             onClick = { playerView = PlayerView.Lyrics },
-                            modifier = Modifier.size(padPlayerCoverWidthDp(padLeftWidth.value - 48f).dp),
+                            modifier = Modifier.size(padCoverWidth),
                         )
                         Spacer(Modifier.height(16.dp))
-                        PlayerControlCluster(
-                            vm = vm,
-                            state = state,
-                            song = song,
-                            liked = liked,
-                            playLabel = playLabel,
-                            onCover = onCover,
-                            onCoverDim = onCoverDim,
-                            buttonBg = buttonBg,
-                            playerView = playerView,
-                            onPlayerViewChange = { playerView = it },
-                            openPlayerArtist = openPlayerArtist,
-                            onShowMore = onShowMore,
-                            pos = pos,
-                            onSeekCommitted = { pos = it },
-                        )
+                        Box(Modifier.width(padCoverWidth)) {
+                            PlayerControlCluster(
+                                vm = vm,
+                                state = state,
+                                song = song,
+                                liked = liked,
+                                playLabel = playLabel,
+                                onCover = onCover,
+                                onCoverDim = onCoverDim,
+                                buttonBg = buttonBg,
+                                playerView = playerView,
+                                onPlayerViewChange = { playerView = it },
+                                openPlayerArtist = openPlayerArtist,
+                                onShowMore = onShowMore,
+                                pos = pos,
+                                onSeekCommitted = { pos = it },
+                            )
+                        }
                     }
                 }
                 Box(
@@ -932,9 +945,18 @@ internal fun padPlayerLeftWidthDp(windowWidthDp: Float): Float =
  * 比旧「列内宽整幅」略小：列内宽（左列宽 − 左右 24dp 边距）的
  * 87.5%，封面在左列内水平居中，封面+控制簇整体在左半区垂直居中
  * （排布在调用处）。
+ *
+ * 本轮（0136）第 5 条：用户真机观感「播放器再缩小一点」——系数
+ * 87.5% → 80%（左列内宽 552dp 的典型机型上封面约从 483dp 缩到
+ * 442dp）；控制簇宽度同步收进到与封面同宽（见调用处），两者的
+ * 左右缘对齐。下限 328dp：控制行总宽 328dp 是硬下限（见
+ * padPlayerLeftWidthDp），封面与控制簇同宽意味着封面也不能窄于
+ * 它——窄窗口（内宽 < 410dp）时封面宽 = 328dp，缩幅让位于不裁
+ * 按钮；内宽 ≥ 410dp 起 80% 系数接管。上限仍是内宽本身。
  */
 internal fun padPlayerCoverWidthDp(leftColumnInnerWidthDp: Float): Float =
-    (leftColumnInnerWidthDp * 0.875f).coerceAtLeast(0f)
+    (leftColumnInnerWidthDp * 0.80f).coerceAtLeast(328f)
+        .coerceAtMost(leftColumnInnerWidthDp.coerceAtLeast(0f))
 
 /**
  * 播放器大封面（本轮 0130 第 4 条从 PlayerScreen 抽出共用）：手机版在
@@ -1373,9 +1395,10 @@ private fun CircleArtButton(icon: ImageVector, tint: Color, size: androidx.compo
 
 /**
  * 队列视图（0.1.12 播放器升级）：与封面、歌词平级的全屏视图（参考图
- * 同款）——顶部三个模式 pill（顺序 / 随机 / 倒序，同一时间只能选一个，
- * 点已激活的回顺序播放；0.1.18 第 10 项：列表循环 / 单曲循环从顶栏拿掉，
- * 枚举与 Media3 映射保留，入口见歌单页单按钮的图标映射）+ “继续播放” +
+ * 同款）——顶部三个模式 pill（顺序 / 随机 / 循环，同一时间只能选一个，
+ * 点已激活的回顺序播放；0.1.18 第 10 项曾把单曲循环从顶栏拿掉，
+ * 本轮 0135 按用户点名恢复为第三段（循环 = RepeatOne，只能选中当前
+ * 歌曲反复播放），倒序退出顶栏、枚举与 Media3 映射保留）+ “继续播放” +
  * 来源副标题 + 队列列表（上下边缘淡入淡出）；底部仍是迷你信息 + 进度条 +
  * 播放控制 + 底部三钮（控制区在 PlayerScreen 里共用）。点行跳转后留在本视图。
  * 旧的 QueueSheet 底部弹窗已删。
@@ -1393,8 +1416,9 @@ private fun QueueView(
     val onCoverDim = coverColors.onCoverTextDim()
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
         // 本轮（0124）第 5 项：顶部模式改分段单选控件——一个胶囊容器
-        // 里三段（顺序 / 随机 / 倒序），恰一段选中（queueModeSegment
-        // 把 RepeatAll/RepeatOne 归到顺序段）；未选中段只有一种样式
+        // 里三段（顺序 / 随机 / 循环；本轮 0135 第三段由倒序换单曲
+        // 循环），恰一段选中（queueModeSegment 把 RepeatAll/Reverse
+        // 归到顺序段）；未选中段只有一种样式
         // （透明底 + onCover 图标），选中段实底 onCover + 深色图标。
         // 点按语义不变（nextModeAfterTap：点已激活段回顺序）。
         val segment = queueModeSegment(playMode)
@@ -1407,7 +1431,7 @@ private fun QueueView(
         ) {
             QueueModeSegment(0, segment, Icons.Rounded.FormatListNumbered, stringResource(R.string.player_mode_sequence), onCover, coverColors.bottom) { onModeTap(PlayMode.Sequential) }
             QueueModeSegment(1, segment, Icons.Rounded.Shuffle, stringResource(R.string.player_mode_shuffle), onCover, coverColors.bottom) { onModeTap(PlayMode.Shuffle) }
-            QueueModeSegment(2, segment, Icons.Rounded.SwapVert, stringResource(R.string.player_mode_reverse), onCover, coverColors.bottom) { onModeTap(PlayMode.Reverse) }
+            QueueModeSegment(2, segment, Icons.Rounded.RepeatOne, stringResource(R.string.player_mode_loop), onCover, coverColors.bottom) { onModeTap(PlayMode.RepeatOne) }
         }
         Spacer(Modifier.height(16.dp))
         TokiText(stringResource(R.string.player_queue_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = onCover)
@@ -1580,17 +1604,34 @@ internal fun MoreSheet(
     // 顶 28dp；玻璃要盖住拖柄区，sheet 自带拖柄关掉、内容里自绘
     // 一个同规格的（32×4dp、onSurfaceVariant 40%）。
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // 本轮（0136）第 3 条：弹出卡顿修复——85dp 实时模糊只在 sheet
+    // 完全落位后挂载；展开/收起动画期间面板逐帧位移，挂着模糊就
+    // 要对整块面板逐帧重采样重模糊（背板还是随歌词进度常变的
+    // haze 源），改用与 settled 玻璃同色的实色回退（moreSheetGlass
+    // Fallback），落位瞬间换回真玻璃，观感不跳色。退场同理：
+    // targetValue 一离开 Expanded 立即摘模糊。
+    var blurLive by remember { mutableStateOf(false) }
+    LaunchedEffect(sheetState) {
+        snapshotFlow { sheetState.targetValue == SheetValue.Expanded && !sheetState.isAnimationRunning }
+            .collect { blurLive = it }
+    }
+    val lightMode = !LocalDarkTheme.current
+    val veil = moreSheetGlassVeil(coverColors.top, coverColors.bottom, lightMode = lightMode)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         containerColor = Color.Transparent,
         shape = sheetShape,
         dragHandle = null,
     ) {
         Box(
-            Modifier.fillMaxWidth().clip(sheetShape).tokiContentGlassMiniPlayer(
-                hazeState,
-                moreSheetGlassVeil(coverColors.top, coverColors.bottom, lightMode = !LocalDarkTheme.current),
+            Modifier.fillMaxWidth().clip(sheetShape).then(
+                if (blurLive) {
+                    Modifier.tokiContentGlassMiniPlayer(hazeState, veil)
+                } else {
+                    Modifier.background(moreSheetGlassFallback(coverColors.top, coverColors.bottom, lightMode))
+                },
             ),
         ) {
         MoreSheetPanelContent(song, vm, castActive, onPlayNext, onCast)
@@ -1761,14 +1802,18 @@ private fun MoreSheetDocked(
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.motionScheme
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { visible = true }
+    // 本轮（0136）第 3 条：动画状态改 MutableTransitionState——需要
+    // 知道「动画是否彻底落位」来门控 85dp 实时模糊（同 MoreSheet
+    // 手机版口径）：滑入/滑出期间面板用实色回退，落位后才挂真玻璃，
+    // 退场一启动立即摘掉。isIdle && currentState 即落位判据。
+    val transitionState = remember { MutableTransitionState(false) }
+    LaunchedEffect(Unit) { transitionState.targetState = true }
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
     val dismissAnimated: () -> Unit = {
         if (!closing) {
             closing = true
-            visible = false
+            transitionState.targetState = false
             scope.launch {
                 delay(280)
                 onDismiss()
@@ -1776,9 +1821,12 @@ private fun MoreSheetDocked(
         }
     }
     BackHandler { dismissAnimated() }
+    val blurLive = transitionState.isIdle && transitionState.currentState
+    val lightMode = !LocalDarkTheme.current
+    val veil = moreSheetGlassVeil(coverColors.top, coverColors.bottom, lightMode = lightMode)
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(
-            visible = visible,
+            visibleState = transitionState,
             enter = fadeIn(scheme.defaultEffectsSpec()),
             exit = fadeOut(scheme.defaultEffectsSpec()),
         ) {
@@ -1788,7 +1836,7 @@ private fun MoreSheetDocked(
             )
         }
         AnimatedVisibility(
-            visible = visible,
+            visibleState = transitionState,
             enter = slideInVertically(scheme.defaultSpatialSpec()) { it } + fadeIn(scheme.defaultEffectsSpec()),
             exit = slideOutVertically(scheme.defaultSpatialSpec()) { it } + fadeOut(scheme.defaultEffectsSpec()),
             modifier = Modifier.align(Alignment.BottomEnd),
@@ -1797,9 +1845,12 @@ private fun MoreSheetDocked(
                 Modifier.padding(end = 24.dp, bottom = 24.dp).navigationBarsPadding()
                     .width(MoreSheetDockedWidthDp.dp)
                     .clip(RoundedCornerShape(28.dp))
-                    .tokiContentGlassMiniPlayer(
-                        hazeState,
-                        moreSheetGlassVeil(coverColors.top, coverColors.bottom, lightMode = !LocalDarkTheme.current),
+                    .then(
+                        if (blurLive) {
+                            Modifier.tokiContentGlassMiniPlayer(hazeState, veil)
+                        } else {
+                            Modifier.background(moreSheetGlassFallback(coverColors.top, coverColors.bottom, lightMode))
+                        },
                     ),
             ) {
                 MoreSheetPanelContent(song, vm, castActive, onPlayNext, onCast)

@@ -46,6 +46,19 @@ class TextFontKindTest {
         assertFalse(containsHangul("音楽")) // 纯汉字不误判韩语
     }
 
+    @Test fun hanExtensionHIJAreChinese() {
+        // 本轮（0136）第 1 条补漏：扩展 H 后段 / I / J 的字单独成文
+        // 也必须判 CN（旧区间止于 U+3134F 且漏了 I 区，这三段的字
+        // 曾落 DEFAULT → InterFamily → 系统回退常规字重）。
+        // 代理对由脚本按码位算出（utf-16-be 编码核对）。
+        assertTrue(containsHan("\uD87A\uDFF0")) // U+2EBF0 扩展 I 起点
+        assertTrue(containsHan("\uD884\uDF50")) // U+31350 扩展 H 后段起点（旧区间漏）
+        assertTrue(containsHan("\uD888\uDFB0")) // U+323B0 扩展 J 起点
+        assertEquals(TextFontKind.CN, textFontKind("\uD888\uDFB0"))
+        // 区间外不误判：U+2EE60 在扩展 I 终点（U+2EE5F）之后一位。
+        assertFalse(containsHan("\uD87B\uDE60")) // U+2EE60
+    }
+
     @Test fun kanaWinsOverHangul() {
         // 同含假名与谚文（极罕见）沿 0.1.21 既有口径假名优先。
         assertEquals(TextFontKind.JP, textFontKind("あ한"))

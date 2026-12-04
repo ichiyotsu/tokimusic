@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TokiMusic</string>
-    <string name="nav_home">ホーム</string>
-    <string name="nav_library">ライブラリ</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_library">Library</string>
     <string name="nav_search">検索</string>
 
     <!-- 共通 -->
@@ -52,6 +52,8 @@
     <string name="settings_companion_netease_title">NeteaseMusicとの日々</string>
     <string name="settings_companion_netease_desc">登録日数（NeteaseMusicから取得）。</string>
     <string name="settings_joined_days">加入して %1$d 日</string>
+    <string name="achievement_joined_label">加入日数</string>
+    <string name="achievement_day_unit">日</string>
     <string name="settings_joined_days_unknown">加入して — 日</string>
     <string name="settings_achieved">達成済み</string>
     <string name="settings_achieved_days_unknown">達成済み（日数不明）</string>
@@ -66,7 +68,7 @@
     <string name="settings_scrobble_desc">オンにすると、再生した曲があなたのNeteaseMusic再生履歴に同期されます。送信されるのはこのソースの曲のみで、ログインが必要です。</string>
     <string name="settings_algo_unavailable">アルゴリズム推薦は現在利用できません</string>
     <string name="settings_algo">アルゴリズム推薦</string>
-    <string name="settings_algo_desc">オフの場合、おすすめプレイリストとおすすめ新曲は音楽ソースの既定の順序になります。オンにすると、あなたの好みに合わせて並び替えます。再生記録はこの端末内にのみ保存され（アップロードされません）、好みプロファイルと振り返りプレイリストに使われます。プロファイルは内部ストレージに保存され、更新しても消えず、月次サマリーに定期整理されるため無制限に増え続けません。</string>
+    <string name="settings_algo_desc">オフの場合、おすすめプレイリストとおすすめ新曲は音楽ソースの既定の順序になります。オンにすると、あなたの好みに合わせて並び替えます。再生記録はこの端末内にのみ保存され（アップロードされません）、好みプロファイルと音楽の記憶に使われます。プロファイルは内部ストレージに保存され、更新しても消えず、月次サマリーに定期整理されるため無制限に増え続けません。</string>
     <string name="settings_check_update_on_start">起動時にアップデートを確認</string>
     <string name="settings_check_update_on_start_desc">アプリを開くたびに新しいバージョンを1回確認します。オフの場合は設定から手動でのみ確認します。</string>
     <string name="settings_update_latest">最新バージョンです</string>
@@ -132,7 +134,7 @@
 
     <!-- 設定 · ソース切替/ログアウト確認 -->
     <string name="settings_enable_source_title">%1$s を有効にしますか？</string>
-    <string name="settings_enable_source_desc">有効にすると、ホーム、ライブラリ、検索に %1$s の内容が表示されます。</string>
+    <string name="settings_enable_source_desc">有効にすると、Home、Library、検索に %1$s の内容が表示されます。</string>
     <string name="settings_disable_source_title">%1$s を無効にしますか？</string>
     <string name="settings_disable_source_desc">無効にすると、このソースの内容は表示されなくなります。ローカル再生には影響しません。</string>
     <string name="settings_logout_source_title">%1$s からログアウトしますか？</string>
@@ -174,12 +176,11 @@
     <string name="account_unbind_desc">Drive同期は停止します。すでにDriveへ同期済みのデータは削除されず、アプリ内のローカルデータにも影響しません。</string>
 
     <!-- ホーム -->
-    <string name="home_title">ホーム</string>
+    <string name="home_title">Home</string>
     <string name="home_recommend_playlists">おすすめプレイリスト</string>
     <string name="home_recommend_songs">おすすめ新曲</string>
     <string name="home_daily">デイリーおすすめ</string>
     <string name="home_radar">プライベートレーダー</string>
-    <string name="home_retrospective">振り返り</string>
     <string name="home_memory">音楽の記憶</string>
     <string name="home_memory_empty_title">10\'26 音楽の記憶</string>
     <string name="home_no_play_records">再生記録はまだありません</string>
@@ -197,7 +198,7 @@
     <string name="home_more_artists_suffix">ほか</string>
 
     <!-- ライブラリ -->
-    <string name="library_title">ライブラリ</string>
+    <string name="library_title">Library</string>
     <string name="library_liked">お気に入り</string>
     <string name="library_playlists">プレイリスト</string>
     <string name="library_artists">アーティスト</string>
@@ -235,6 +236,7 @@
     <string name="library_imported_tap_scan">%1$d曲インポート済み · タップでスキャンしてインポート</string>
     <string name="library_music_level">音楽レベル</string>
     <string name="library_listening_time">再生時間</string>
+    <string name="library_estimate_badge">推定</string>
 
     <!-- 音楽レベル -->
     <string name="level_max_suffix">Lv.%1$d · 最大</string>
@@ -249,7 +251,6 @@
     <string name="level_rule_complete_progress">今日は %1$d曲完走 · +%2$d pt</string>
     <string name="memory_cover_subtitle">音楽の記憶 · %1$d月</string>
     <string name="memory_playlist_name">%1$s 音楽の記憶</string>
-    <string name="retrospective_playlist_name">%1$d年%2$d月の振り返り</string>
 
     <!-- プレーヤー / MiniPlayer / その他シート -->
     <string name="player_favorite">お気に入り</string>
@@ -271,6 +272,7 @@
     <string name="player_mode_sequence">順次再生</string>
     <string name="player_mode_shuffle">シャッフル再生</string>
     <string name="player_mode_reverse">逆順再生</string>
+    <string name="player_mode_loop">ループ再生</string>
     <string name="player_queue_title">続けて再生</string>
     <string name="player_from_source">%1$s から</string>
     <string name="player_cast">キャスト</string>
@@ -292,7 +294,7 @@
     <string name="search_tab_lyrics">歌詞</string>
     <string name="search_hint">曲、アーティスト、プレイリストを検索</string>
     <string name="search_hint_local_mode">ローカルモードでは検索できません</string>
-    <string name="search_local_mode_note">ローカルモードでは検索できません。ローカルの曲はホームで閲覧できます。</string>
+    <string name="search_local_mode_note">ローカルモードでは検索できません。ローカルの曲はHomeで閲覧できます。</string>
     <string name="search_searching">検索中…</string>
     <string name="search_results">検索結果</string>
     <string name="search_qq_artist_unsupported">QQのアーティスト詳細は未対応です</string>
@@ -542,7 +544,6 @@
     <string name="err_yt_empty_id">videoId が空です</string>
     <string name="err_yt_vr_failed">ANDROID_VR に失敗しました</string>
     <string name="err_unknown">不明なエラー</string>
-    <string name="msg_retrospective_name">%1$d年%2$d月の振り返り</string>
     <string name="err_network">ネットワークエラー</string>
     <string name="stats_netease_hours">Netease %1$s</string>
     <string name="detail_resume">再開</string>

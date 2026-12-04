@@ -198,6 +198,24 @@ class FontCoverageTest {
     }
 
     @Test
+    fun chromeFontOrderPutsPingFangFirstAndInterLast() {
+        // 本轮（0133）第 2 条：主题族 ChromeFamily 的族序即解析序——
+        // Compose 单 Typeface 制下第一个加载成功的字体定格整段渲染，
+        // 苹方必须第一（汉字不落系统字体），Inter 只能垫底（它排在
+        // 前面时汉字必落系统 CJK，0131/0133 的根因）。ChromeFamily
+        // 本体就是按这张表构造的，锁死顺序防后人误调。
+        assertEquals(
+            listOf(
+                com.tokimusic.app.R.font.pingfang_bold,
+                com.tokimusic.app.R.font.noto_sans_jp_bold,
+                com.tokimusic.app.R.font.noto_sans_kr,
+                com.tokimusic.app.R.font.inter,
+            ),
+            chromeFontOrder,
+        )
+    }
+
+    @Test
     fun fad0AndFad6AreAbsentFromEveryNotoFont() {
         // 已知缺失（第六轮第 4 项实测）：者 U+FAD6 与 﨑 U+FAD0 在 Google
         // Fonts 的 NotoSansJP 变量版与 Adobe 的 NotoSansCJKjp-Bold 完整

@@ -159,17 +159,23 @@ fun containsHangul(text: String): Boolean = text.any { ch ->
 
 /** 文本是否含汉字（本轮 0131 新增，纯函数可单测）：汉字统一表意
  * 文字主区 U+4E00–9FFF、扩展 A U+3400–4DBF、兼容表意 U+F900–FAFF，
- * 以及补充平面扩展 B U+20000–2A6DF、C–F U+2A700–2EBEF、G/H
- * U+30000–3134F。按码位迭代（补充平面是代理对，逐 Char 会漏）。
- * 只作 CN 分支的触发条件：判定顺序里假名、谚文都在它之前，
- * 日语/韩语文本不会被汉字抢走（纯汉字日语名按 0.1.21 既有口径
- * 本就走中文链，已知边界不变）。 */
+ * 以及补充平面扩展 B–I U+20000–2EE5F（B/C/D/E/F/G/H/I 八区连续）、
+ * G–J U+30000–33479（G 尾段与 H/I/J 连续）。按码位迭代（补充平面
+ * 是代理对，逐 Char 会漏）。只作 CN 分支的触发条件：判定顺序里
+ * 假名、谚文都在它之前，日语/韩语文本不会被汉字抢走（纯汉字日
+ * 语名按 0.1.21 既有口径本就走中文链，已知边界不变）。
+ * 本轮（0136）第 1 条补漏：旧区间止于扩展 H 前段（U+3134F），
+ * 扩展 H 后段（U+31350–323AF）、扩展 I（U+2EBF0–2EE5F）、扩展 J
+ * （U+323B0–33479）的字单独成文时判定落 DEFAULT → InterFamily →
+ * 系统回退（三星常规字重），是审计中唯一残留的「汉字可落系统字
+ * 体」路径；本轮把两段补成连续区间封口（均为生僻字，属边界补全，
+ * 不是用户本条主诉的成因——主诉成因是 0.1.28 不含 0133 修复）。 */
 fun containsHan(text: String): Boolean {
     var i = 0
     while (i < text.length) {
         val cp = Character.codePointAt(text, i)
         if (cp in 0x3400..0x4DBF || cp in 0x4E00..0x9FFF || cp in 0xF900..0xFAFF ||
-            cp in 0x20000..0x2A6DF || cp in 0x2A700..0x2EBEF || cp in 0x30000..0x3134F
+            cp in 0x20000..0x2EE5F || cp in 0x30000..0x33479
         ) return true
         i += Character.charCount(cp)
     }
@@ -250,6 +256,63 @@ val InterFamily: FontFamily = FontFamily(
         // 0.1.15 第 8 项：CJK 只声明一次 Bold（静态文件本身就是 Bold，
         // 任意字重请求都落到它，全局粗体）。
         cjkBoldFonts(),
+)
+
+/**
+ * 本轮（0133）第 2 条（用户真机 0.1.28 反馈：中文仍不是苹方 Bold，
+ * 「全局」）：0132 的 TokiText 只收口了 App 代码直调的 Text（已核实
+ * 全仓零裸 Text() 调用），但有三类路径它够不到——① Material3 在
+ * 组件内部渲染的文字（OutlinedTextField 的输入/占位/标签、组件
+ * 自带 String 槽），它们只经主题 Typography 取字体；② Canvas
+ * drawText（统计图 x 轴标签，见 ListeningStatsScreen 的单独处理）；
+ * ③ 原生 View（悬浮歌词 TextView，见 FloatingLyrics 的单独处理）。
+ * 路径 ① 是「全局」的主漏点：主题 Typography 用 InterFamily，而
+ * Compose ui-text 1.12.1 的字体解析是「单 Typeface 制」——本轮对
+ * 缓存 AAR 重新 javap 核实：FontMatcher 先按 (字重, 样式) 精确匹
+ * 配收集整族（族序不变），AsyncFontListLoader 按序加载、定格在
+ * 第一个加载成功的字体上，整段文字只用这一个原生 Typeface；全
+ * AAR 无 TypefaceCustomFallbackBuilder，族内没有逐字回退，缺字
+ * 只能落 Android 系统字体链（三星 = 其系统 CJK 常规字重）。
+ * InterFamily 的 Bold 匹配序是 [Inter, 苹方, JP, KR]，定格 Inter，
+ * 汉字必然落系统字体——0131 文件头记的 firstOrNull 结论对
+ * 1.12.1 仍成立，这就是主题文案汉字在真机上不是苹方的机制根因。
+ *
+ * 修法（机制层）：主题 Typography 改用 [ChromeFamily]——族序把
+ * 苹方 Bold 放在第一位，「第一个加载成功的字体」即苹方，汉字在
+ * 任何经主题取字体的路径上都由包内苹方渲染，结构上不可能落系
+ * 统 CJK。代价如实记：Material3 内部渲染的拉丁文（如输入框里输
+ * 入的英文）会走苹方的拉丁字形而非 Inter——单 Typeface 制下
+ * 「拉丁 Inter + 汉字苹方」在同一段未分段文字里不可兼得，优先
+ * 保用户本条要的汉字苹方；App 代码直调的文字不受影响（TokiText
+ * 对纯拉丁文本显式用 InterFamily，见 TokiText.tokiBaseFamily
+ * 本轮改动）。族只声明 Bold（全局粗体口径）；非 Bold 请求经
+ * FontMatcher 的就近字重规则仍落到这组 Bold 字体上，第一位仍
+ * 是苹方。JP/KR 排在苹方之后、Inter 之前：仅作苹方加载失败时
+ * 的族内兜底顺序（与 cjkFallbackOrder 同序），Inter 垫底。
+ */
+internal val chromeFontOrder = listOf(
+    R.font.pingfang_bold, R.font.noto_sans_jp_bold, R.font.noto_sans_kr, R.font.inter,
+)
+
+val ChromeFamily: FontFamily = FontFamily(
+    chromeFontOrder.map { res ->
+        if (res == R.font.inter) latinVariableFont(res, FontWeight.Bold) else Font(res, weight = FontWeight.Bold)
+    },
+)
+
+/**
+ * 本轮（0133）第 3 条：页名专用展示字体 Fredoka SemiBold（用户截
+ * 图点名的圆体字），只用于改名后的页名标签 "Home" / "Library"
+ * （悬浮标题栏的页名标题、底部胶囊的长按标签）。来源：Google
+ * Fonts 官方仓库 google/fonts 的 ofl/fredoka 可变字体
+ * （Fredoka[wdth,wght].ttf，轴 wght 300–700 / wdth 75–125），
+ * 用 fontTools instancer 在 wght=600、wdth=100 处实例化为静态
+ * 文件 fredoka_semibold.ttf（50,096 B，usWeightClass 600、无
+ * fvar），SIL Open Font License 1.1（OFL，可打包分发）。只含
+ * 拉丁字形（335 字形）——页名是纯拉丁文，不参与 CJK 路由。
+ */
+val FredokaFamily: FontFamily = FontFamily(
+    Font(R.font.fredoka_semibold, weight = FontWeight.SemiBold),
 )
 
 /**
@@ -367,9 +430,47 @@ fun interPreferredCodePoint(cp: Int): Boolean = when (cp) {
     else -> false
 }
 
-/** 文本分段（本轮 0132 第 11 条，纯函数可单测）：[start, end) 是
- * UTF-16 下标区间，[inter] = 该段走 Inter（数字/标点/符号且 Inter
- * 有字形），否则走语言字体。相邻同类段已合并；空文本返回空列表。 */
+/**
+ * 本轮（0136）第 2 条（用户真机：中英混排时英文被拖进苹方 Bold 的
+ * 拉丁字形、按中文的字重出字——歌词页与更新页点名，全局同病）：
+ * 拉丁字母也进 Inter 段。0132 第 11 条只把数字/标点/符号切给
+ * Inter，字母留在语言段——混排文本的底字体是苹方 Bold，英文单词
+ * 遂以苹方拉丁字形 + 苹方字重呈现，与纯英文文本（Inter）观感不
+ * 一。本轮把分段谓词扩到拉丁字母：范围同样按 fontTools 实测包内
+ * inter.ttf 的 cmap 定界（字母类码位）——基本拉丁 A–Z/a–z 全有；
+ * Latin-1 字母 ªµº 与 À–ÿ 全有（×÷ 已在标点表内）；Latin
+ * Extended-A U+0100–017F 仅缺 ŉ U+0149；Extended-B U+0180–024F
+ * 仅缺 Ǆ U+01C4；Latin Extended Additional U+1E00–1E9F 仅缺
+ * U+1E9C。Inter 没有的段（U+2C60 起的 Extended-C、꜠ 起的
+ * Extended-D 等）不切，留在语言段由包内 CJK 字体渲染，不落系统
+ * 字体——与 0132 第 11 条同口径。组合附加符（U+0300–036F）不切：
+ * 歌单/歌名元数据里的带调字母以预组形式为常态，游离组合符留在
+ * 语言段跟随其基字。全角字母/数字不在 Inter cmap 内，本就不切。
+ * 注意 [interPreferredCodePoint] 本身不动（0132 的数字/标点表与
+ * 其单测口径不变），字母走并集谓词 [interRunCodePoint]。
+ */
+fun interLatinLetterCodePoint(cp: Int): Boolean = when (cp) {
+    in 0x0041..0x005A -> true
+    in 0x0061..0x007A -> true
+    0x00AA -> true
+    0x00B5 -> true
+    0x00BA -> true
+    in 0x00C0..0x00FF -> true
+    in 0x0100..0x017F -> cp != 0x0149
+    in 0x0180..0x024F -> cp != 0x01C4
+    in 0x1E00..0x1E9F -> cp != 0x1E9C
+    else -> false
+}
+
+/** 分段谓词（本轮 0136 第 2 条）：数字/标点/符号（0132 表）与拉丁
+ * 字母（本轮表）的并集——命中即该段走 Inter。 */
+fun interRunCodePoint(cp: Int): Boolean =
+    interPreferredCodePoint(cp) || interLatinLetterCodePoint(cp)
+
+/** 文本分段（本轮 0132 第 11 条，纯函数可单测；本轮 0136 第 2 条
+ * 谓词扩到拉丁字母）：[start, end) 是 UTF-16 下标区间，[inter] =
+ * 该段走 Inter（数字/标点/符号/拉丁字母且 Inter 有字形），否则走
+ * 语言字体。相邻同类段已合并；空文本返回空列表。 */
 data class TextRun(val start: Int, val end: Int, val inter: Boolean)
 
 fun segmentTextRuns(text: String): List<TextRun> {
@@ -377,10 +478,10 @@ fun segmentTextRuns(text: String): List<TextRun> {
     val runs = ArrayList<TextRun>()
     var i = 0
     var runStart = 0
-    var runInter = interPreferredCodePoint(Character.codePointAt(text, 0))
+    var runInter = interRunCodePoint(Character.codePointAt(text, 0))
     while (i < text.length) {
         val cp = Character.codePointAt(text, i)
-        val inter = interPreferredCodePoint(cp)
+        val inter = interRunCodePoint(cp)
         if (inter != runInter) {
             runs.add(TextRun(runStart, i, runInter))
             runStart = i
@@ -392,9 +493,11 @@ fun segmentTextRuns(text: String): List<TextRun> {
     return runs
 }
 
-/** 给已有 AnnotatedString 的数字/标点段叠 Inter 字体 span（本轮
- * 0132 第 11 条）：原有 span（字重/颜色/注解）保留，新增 span 只
- * 覆盖 fontFamily。无 Inter 段时原样返回。TokiText 与 SongRow 的
+/** 给已有 AnnotatedString 的 Inter 段（数字/标点/符号/拉丁字母，
+ * 本轮 0136 第 2 条扩字母）叠 Inter 字体 span（本轮 0132 第 11
+ * 条）：原有 span（字重/颜色/注解）保留，新增 span 只覆盖
+ * fontFamily——字重仍由段落请求值决定，拉丁段即以请求字重的
+ * Inter 出字。无 Inter 段时原样返回。TokiText 与 SongRow 的
  * ClickableText 副标题共用。 */
 fun androidx.compose.ui.text.AnnotatedString.withInterRuns(): androidx.compose.ui.text.AnnotatedString {
     val runs = segmentTextRuns(text)

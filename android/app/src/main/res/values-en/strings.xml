@@ -52,6 +52,8 @@
     <string name="settings_companion_netease_title">Time with NeteaseMusic</string>
     <string name="settings_companion_netease_desc">Days since you registered, as returned by NeteaseMusic.</string>
     <string name="settings_joined_days">Joined %1$d days ago</string>
+    <string name="achievement_joined_label">Days joined</string>
+    <string name="achievement_day_unit">days</string>
     <string name="settings_joined_days_unknown">Joined — days ago</string>
     <string name="settings_achieved">Achieved</string>
     <string name="settings_achieved_days_unknown">Achieved (days unknown)</string>
@@ -66,7 +68,7 @@
     <string name="settings_scrobble_desc">When on, songs you play are synced to your NeteaseMusic listening history. Only songs from this source are reported, and login is required.</string>
     <string name="settings_algo_unavailable">Algorithmic recommendations unavailable</string>
     <string name="settings_algo">Algorithmic recommendations</string>
-    <string name="settings_algo_desc">When off, recommended playlists and new songs follow the source\'s default order; when on, they are reordered to your taste. Play records stay only on this device (never uploaded) and feed your taste profile and retrospective playlists; the profile lives in internal storage, survives updates, and is compacted into monthly summaries so it does not grow without limit.</string>
+    <string name="settings_algo_desc">When off, recommended playlists and new songs follow the source\'s default order; when on, they are reordered to your taste. Play records stay only on this device (never uploaded) and feed your taste profile and Music Memory; the profile lives in internal storage, survives updates, and is compacted into monthly summaries so it does not grow without limit.</string>
     <string name="settings_check_update_on_start">Check for updates on launch</string>
     <string name="settings_check_update_on_start_desc">Checks for a new version once each time you open the app. When off, checks happen only manually in Settings.</string>
     <string name="settings_update_latest">You are on the latest version</string>
@@ -179,7 +181,6 @@
     <string name="home_recommend_songs">Recommended new songs</string>
     <string name="home_daily">Daily recommendations</string>
     <string name="home_radar">Private radar</string>
-    <string name="home_retrospective">Retrospective</string>
     <string name="home_memory">Music Memory</string>
     <string name="home_memory_empty_title">OCT\'26 Music Memory</string>
     <string name="home_no_play_records">No play records yet</string>
@@ -235,6 +236,7 @@
     <string name="library_imported_tap_scan">%1$d imported · Tap to scan and import</string>
     <string name="library_music_level">Music level</string>
     <string name="library_listening_time">Listening time</string>
+    <string name="library_estimate_badge">est.</string>
 
     <!-- Music level -->
     <string name="level_max_suffix">Lv.%1$d · Max</string>
@@ -249,7 +251,6 @@
     <string name="level_rule_complete_progress">%1$d songs completed today · +%2$d pts</string>
     <string name="memory_cover_subtitle">Music Memory · %1$d</string>
     <string name="memory_playlist_name">%1$s Music Memory</string>
-    <string name="retrospective_playlist_name">%1$d-%2$d Retrospective</string>
 
     <!-- Player / MiniPlayer / More sheet -->
     <string name="player_favorite">Favorite</string>
@@ -271,6 +272,7 @@
     <string name="player_mode_sequence">Sequential</string>
     <string name="player_mode_shuffle">Shuffle</string>
     <string name="player_mode_reverse">Reverse</string>
+    <string name="player_mode_loop">Loop</string>
     <string name="player_queue_title">Up next</string>
     <string name="player_from_source">From %1$s</string>
     <string name="player_cast">Cast</string>
@@ -542,7 +544,6 @@
     <string name="err_yt_empty_id">Empty videoId</string>
     <string name="err_yt_vr_failed">ANDROID_VR failed</string>
     <string name="err_unknown">Unknown error</string>
-    <string name="msg_retrospective_name">Retrospective %2$d/%1$d</string>
     <string name="err_network">Network error</string>
     <string name="stats_netease_hours">Netease %1$s</string>
     <string name="detail_resume">Resume</string>

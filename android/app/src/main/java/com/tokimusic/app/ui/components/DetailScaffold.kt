@@ -104,10 +104,28 @@ fun DetailScaffold(
     // 本轮（0132）第 3 条 b：Pad 信息列顶部可选动作位（三栏主栏
     // 收起时放「展开主栏」钮）；null 不渲染，手机不渲染。
     padInfoTopAction: (@Composable () -> Unit)? = null,
+    // 本轮（0136）第 7 条：列表首项的悬浮替身——列表滚过首项后，
+    // 同一内容以悬浮层形式钉在列表区顶部（Pad 在右列内、手机在
+    // 整页顶部），位置由 floatingHeaderTopPadding 给（= 它在流内
+    // 时的停靠位置，滚动只是把它「停住」不位移）。调用方把列表
+    // 第一项的内容同时传这里一份（歌手页的歌曲/专辑 pill 行）；
+    // 流内项滚出后 LazyColumn 不再组合它，不会双份同屏。null 时
+    // 整个机制不启用（歌单页不传、行为不变）。
+    floatingHeader: (@Composable () -> Unit)? = null,
+    floatingHeaderTopPadding: Dp = 0.dp,
 ) {
     val listState = rememberLazyListState()
     // Pad 下标题常驻左列、永不滚出，悬浮标题不触发。
     val showFloatingTitle by remember { derivedStateOf { !pad && listState.isTitleScrolledOut() } }
+    // 本轮（0136）第 7 条：悬浮替身的出没判据（纯函数 floatingHeader
+    // Visible）——首个可见项下标越过首项下标（Pad 列表首项 = 0；
+    // 手机列表首项在封面/标题块之后 = 2）才显示，流内项还在时不
+    // 显示、避免同内容两份叠影。
+    val showFloatingHeader by remember {
+        derivedStateOf {
+            floatingHeader != null && floatingHeaderVisible(listState.firstVisibleItemIndex, detailFloatingHeaderIndex(pad))
+        }
+    }
     LaunchedEffect(showFloatingTitle) { onHeaderVisible(showFloatingTitle) }
     BoxWithConstraints(
         Modifier.fillMaxSize().background(
@@ -170,6 +188,14 @@ fun DetailScaffold(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bottomFadeHeight)
                             .background(Brush.verticalGradient(listOf(Color.Transparent, bottomFadeTo))),
                     )
+                    // 本轮（0136）第 7 条：悬浮替身钉在右列顶部，
+                    // top 取流内首项的停靠位置（与关注钮同行居中的
+                    // 那个列表顶），滚过首项后它原地停住不滚走。
+                    if (showFloatingHeader && floatingHeader != null) {
+                        Box(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = floatingHeaderTopPadding)) {
+                            floatingHeader()
+                        }
+                    }
                 }
             }
         } else {
@@ -192,6 +218,14 @@ fun DetailScaffold(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bottomFadeHeight)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, bottomFadeTo))),
                 )
+                // 本轮（0136）第 7 条：手机悬浮替身钉在整页顶部、
+                // 悬浮标题栏下方（top 由调用方按顶栏高传），与 Pad
+                // 同机制；流内首项滚出后才出现。
+                if (showFloatingHeader && floatingHeader != null) {
+                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = floatingHeaderTopPadding)) {
+                        floatingHeader()
+                    }
+                }
             }
         }
     }
@@ -343,3 +377,16 @@ fun DetailPlayControls(
  */
 internal fun artistPillListTopPaddingDp(topPaddingDp: Float): Float =
     maxOf(0f, topPaddingDp - 60f)
+
+/**
+ * 悬浮替身对应的列表首项下标（本轮 0136 第 7 条，纯函数口径）：
+ * Pad 列表只有 listContent，首项 = 0；手机列表在 listContent 前
+ * 还有封面项（0）与标题块项（1），首项 = 2。脚手架自有其项布局，
+ * 下标在此定死、调用方不感知。
+ */
+internal fun detailFloatingHeaderIndex(pad: Boolean): Int = if (pad) 0 else 2
+
+/** 悬浮替身出没判据（本轮 0136 第 7 条，纯函数，JVM 单测覆盖）：
+ * 首个可见项越过首项（流内项已滚出组合范围）才显示悬浮替身。 */
+internal fun floatingHeaderVisible(firstVisibleItemIndex: Int, headerItemIndex: Int): Boolean =
+    firstVisibleItemIndex > headerItemIndex

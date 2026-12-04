@@ -7,14 +7,15 @@ import kotlin.math.sqrt
  * 0.1.18 第 15 项：内容推荐的口味画像与候选歌单打分（纯函数，JVM
  * 单测覆盖，见 TasteProfileTest）。
  *
- * 0.1.20 联合（用户追加：算法推荐 × 回顾共用同一套数据与画像）：
+ * 0.1.20 联合（用户追加：算法推荐 × 音乐记忆共用同一套数据与画像）：
  * 画像仍只从 [PlayEventLog] 的同一批事件 + 喜欢 + 关注构建，但事件
  * 权重加两个维度——
  * - 新鲜度：距 [nowMs] ≤30 天的事件全权重，30–90 天 ×0.7，更早
  *   ×0.5（远古口味不淹没近期）；
- * - 回顾信号：每个过去月份（不含当前月）里播放次数 top10 的歌手
- *   各 +[RETROSPECTIVE_BOOST]——长期偏好不因近期没听而消失，这也
- *   是回顾歌单（第 6 项）与画像之间的回喂通道。
+ * - 历史月份信号：每个过去月份（不含当前月）里播放次数 top10 的歌手
+ *   各 +[RETROSPECTIVE_BOOST]——长期偏好不因近期没听而消失。
+ *   （常量名 RETROSPECTIVE_* 是 0.1.20 的历史命名，指画像内部的
+ *   历史回喂权重，与已删除的「回顾歌单」功能无关，本轮 0134 保留。）
  * nowMs<=0 时两维都不启用（单测/旧调用兼容）。
  *
  * 打分：候选歌单内全部歌曲的歌手命中画像权重求和，再除以
@@ -56,7 +57,7 @@ object TasteProfile {
             val w = base * recencyFactor(event.playedAtMs, nowMs)
             event.artistNames.forEach { add(it, w) }
         }
-        // 回顾信号：过去月份的高频歌手回喂画像。
+        // 历史月份信号：过去月份的高频歌手回喂画像。
         if (nowMs > 0L) {
             val currentMonth = Retrospective.monthKey(nowMs)
             val byMonth = events.filter { Retrospective.monthKey(it.playedAtMs) != currentMonth }

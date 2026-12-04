@@ -145,6 +145,33 @@ fun moreSheetGlassVeil(top: Color, bottom: Color, lightMode: Boolean): Color {
 }
 
 /**
+ * 半透明 veil 压在底色之上的合成色（纯函数，可单测）：标准 alpha
+ * 合成（veil.rgb × veil.a + base.rgb × (1 − veil.a)），结果不透明。
+ */
+fun glassFallbackColor(veil: Color, base: Color): Color {
+    val a = veil.alpha
+    return Color(
+        red = veil.red * a + base.red * (1f - a),
+        green = veil.green * a + base.green * (1f - a),
+        blue = veil.blue * a + base.blue * (1f - a),
+        alpha = 1f,
+    )
+}
+
+/**
+ * 「更多」面板动画期间的实色回退（本轮 0136 第 3 条，纯函数，可
+ * 单测）：面板入场/退场动画期间若挂 85dp 实时模糊，面板节点每帧
+ * 位移、Haze 要对整块面板面积逐帧重采样重模糊（背板又是随歌词
+ * 进度常变的 haze 源），是弹出卡顿的主因。动画期间改用这块实色：
+ * settled 玻璃的观感 ≈ veil（α0.78）压在被糊化的封面色背板上，
+ * 背板的主导色就是渐变中点色，故回退色 = veil 合成到中点色上，
+ * 与落位后的玻璃在色相/明度上几乎无差，切换不跳色。落位后换回
+ * 实时玻璃（见 PlayerScreen 两处形态的 blurLive 门控）。
+ */
+fun moreSheetGlassFallback(top: Color, bottom: Color, lightMode: Boolean): Color =
+    glassFallbackColor(moreSheetGlassVeil(top, bottom, lightMode), lerp(top, bottom, 0.5f))
+
+/**
  * 主页推荐块封面下半的主题色淡出色（本轮 0124 第 24 项，纯函数，
  * JVM 单测覆盖）：取封面渐变中点色，深色模式压深、浅色模式提亮
  * （与 moreSheetGlassVeil 同方向），alpha 0.85——渐变在卡片下半

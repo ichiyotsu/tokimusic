@@ -241,4 +241,34 @@ class CoverColorsTest {
         assertTrue(light.red > midRed)
         assertTrue(dark.red > dark.green) // 仍带封面色相，不是纯黑
     }
+
+    @Test
+    fun glassFallbackCompositesVeilOverBase() {
+        // 本轮（0136）第 3 条：动画期间实色回退 = veil 按自身 alpha
+        // 合成到底色上，结果不透明；veil 全透明 → 底色，全不透明
+        // → veil 本色。
+        val veil = Color(0.2f, 0.4f, 0.6f, 0.78f)
+        val base = Color(0.9f, 0.8f, 0.7f, 1f)
+        val out = glassFallbackColor(veil, base)
+        // Compose Color 在 sRGB 下按 8-bit/通道量化（步长 1/255 ≈
+        // 0.0039），断言精度放宽到 0.005。
+        assertEquals(1f, out.alpha, 0.001f)
+        assertEquals(0.2f * 0.78f + 0.9f * 0.22f, out.red, 0.005f)
+        assertEquals(0.4f * 0.78f + 0.8f * 0.22f, out.green, 0.005f)
+        assertEquals(0.6f * 0.78f + 0.7f * 0.22f, out.blue, 0.005f)
+        assertEquals(base, glassFallbackColor(Color.Transparent, base))
+        val opaqueVeil = Color(0.1f, 0.2f, 0.3f, 1f)
+        assertEquals(opaqueVeil, glassFallbackColor(opaqueVeil, base))
+        // moreSheetGlassFallback 与 moreSheetGlassVeil 的关系：等于
+        // veil 合成到渐变中点色，且深色版比中点色暗、浅色版更亮。
+        val top = Color(0.85f, 0.45f, 0.35f)
+        val bottom = Color(0.55f, 0.30f, 0.55f)
+        val mid = Color(0.70f, 0.375f, 0.45f, 1f)
+        val darkFb = moreSheetGlassFallback(top, bottom, lightMode = false)
+        val lightFb = moreSheetGlassFallback(top, bottom, lightMode = true)
+        assertEquals(1f, darkFb.alpha, 0.001f)
+        assertEquals(1f, lightFb.alpha, 0.001f)
+        assertTrue(darkFb.red < mid.red)
+        assertTrue(lightFb.red > mid.red)
+    }
 }

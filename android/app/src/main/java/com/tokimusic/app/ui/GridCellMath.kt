@@ -21,8 +21,10 @@ object GridCellBounds {
     const val ROW_MIN_DP = 280f
     const val ROW_MAX_DP = 520f
     const val SPACING_DP = 16f
-    /** 主页推荐歌单卡定宽（PlaylistCard 140dp，在封面区间内）。 */
+    /** 主页推荐歌单卡默认宽（PlaylistCard 140dp，在封面区间内；Pad 网格按格宽另传，见第 5 条）。 */
     const val PLAYLIST_CARD_DP = 140f
+    /** 推荐歌单卡封面之外的高度预算：封面下间隔 8 + 标题两行 48 + 首数行 20（0132 第 13 条实测）。 */
+    const val PLAYLIST_CARD_TEXT_DP = 76f
     /** 主页推荐歌单横向网格行数（0124 第 12 项定的 2 行）。 */
     const val HOME_PLAYLIST_ROWS = 2
 }
@@ -63,17 +65,43 @@ fun fixedColumnsCellWidthDp(
 }
 
 /**
- * 本轮（0132）第 8 条：主页推荐歌单按宽度适配「展示数量」——横向
- * 网格一行能放下几张卡 × 行数 = 一屏展示数；宽度越大展示越多，
- * 超出部分不进列表（手机不走此函数，保持全量横滑）。
+ * 本轮（0134）第 5 条：主页推荐歌单的列数——按封面**最小**尺寸
+ * （128dp）反推可用宽能放几列，能放多少放多少，不设人为上限。
+ * （0132 第 8 条旧口径按定宽 140dp 反推，列数系统性偏少；且主页
+ * 状态里网易云池曾被 12 张窗口截断，见 AppViewModel 的 playlistsFull。）
+ */
+fun homeRecommendPlaylistColumns(
+    contentWidthDp: Float,
+    spacingDp: Float = GridCellBounds.SPACING_DP,
+): Int {
+    if (contentWidthDp <= 0f) return 0
+    return gridColumnsFor(contentWidthDp, GridCellBounds.COVER_MIN_DP, spacingDp)
+}
+
+/**
+ * 主页推荐歌单按宽度适配「展示数量」——列数（[homeRecommendPlaylistColumns]）
+ * × 行数 = 一屏展示数；宽度越大展示越多，超出部分不进列表
+ * （手机不走此函数，保持全量横滑）。
  */
 fun homeRecommendPlaylistVisibleCount(
     contentWidthDp: Float,
-    cardWidthDp: Float = GridCellBounds.PLAYLIST_CARD_DP,
     spacingDp: Float = GridCellBounds.SPACING_DP,
     rows: Int = GridCellBounds.HOME_PLAYLIST_ROWS,
 ): Int {
     if (contentWidthDp <= 0f || rows <= 0) return 0
-    val columns = ((contentWidthDp + spacingDp) / (cardWidthDp + spacingDp)).toInt()
-    return maxOf(1, columns) * rows
+    return homeRecommendPlaylistColumns(contentWidthDp, spacingDp) * rows
+}
+
+/**
+ * 推荐歌单网格总高：行高 = 卡宽（方形封面）+ 卡下文本预算
+ * [GridCellBounds.PLAYLIST_CARD_TEXT_DP]，行间再加间距。
+ * 卡宽 140 时 = 2×216 + 16 = 448（与 0132 第 13 条定版一致）。
+ */
+fun homeRecommendGridHeightDp(
+    cellWidthDp: Float,
+    rows: Int = GridCellBounds.HOME_PLAYLIST_ROWS,
+    spacingDp: Float = GridCellBounds.SPACING_DP,
+): Float {
+    if (cellWidthDp <= 0f || rows <= 0) return 0f
+    return rows * (cellWidthDp + GridCellBounds.PLAYLIST_CARD_TEXT_DP) + (rows - 1) * spacingDp
 }

@@ -292,21 +292,23 @@ fun resolveArtistTap(
         if (trailingAction != null) { Spacer(Modifier.width(12.dp)); trailingAction() }
     }
 }
-@Composable fun PlaylistCard(playlist: Playlist, showSourceBadge: Boolean = false, onClick: () -> Unit) {
+@Composable fun PlaylistCard(playlist: Playlist, showSourceBadge: Boolean = false, cardWidth: Dp = 140.dp, onClick: () -> Unit) {
     // 本轮（0132）第 13 条：卡片总高预算 = 封面 140 + 间隔 8 + 标题
     // bodyMedium 两行 48 + 首数 bodySmall 一行 20 = 216dp。放进固定
     // 行高网格时，网格行高必须 ≥216（主页推荐歌单网格曾按 204/行
     // 给高，首数行被格子底边裁掉约半行，已改 448dp 总高）。封面宽
     // 140dp 落在第 4 条封面钳制区间（128–200dp）内，合规。
+    // 本轮（0134）第 5 条：卡宽改参数 cardWidth（默认 140dp 不变）——
+    // Pad 主页推荐网格按格宽（128–200 均分）传入，封面随卡宽同缩。
     // 0.1.17 第 2 项：恢复 0.1.15 之前的形态——歌单名在卡片外面：
-    // 纯 Column（140dp 宽）→ 140dp 封面（20dp 圆角）→ 8dp 间隔 →
+    // 纯 Column（卡宽）→ 方形封面（20dp 圆角）→ 8dp 间隔 →
     // 标题 bodyMedium 两行 → 首数 bodySmall。0.1.15 第 11 项的 Monet
     // 16%  tint 容器与第 8 项的 Monet 删除一并去掉。
     // 0.1.17 第 2 项：标题与首数用 CJK-Bold-first 的 CjkBoldFamily——
     // InterFamily 里 Inter 条目排在 CJK 之前，Bold 请求永远解析成 Inter，
     // CJK 静态 Bold 文件从未被选中，日文假名只剩合成假粗体（见 NOTES.md）。
-    Column(Modifier.width(140.dp).clickable(onClick = onClick)) {
-        Box(Modifier.size(140.dp)) {
+    Column(Modifier.width(cardWidth).clickable(onClick = onClick)) {
+        Box(Modifier.size(cardWidth)) {
             // 0.1.14 第 4 项：封面圆角改 20dp——与 28dp 源徽标（14dp
             // 半径）+ 6dp 间距同心等圆角（14 + 6 = 20），视觉统一。
             AsyncImage(playlist.coverUrl, playlist.name, Modifier.matchParentSize().clip(RoundedCornerShape(20.dp)), contentScale = ContentScale.Crop)

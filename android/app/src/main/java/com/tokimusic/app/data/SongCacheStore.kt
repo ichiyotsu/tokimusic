@@ -5,8 +5,8 @@ import com.tokimusic.app.data.model.MusicSource
 import com.tokimusic.app.data.model.Song
 
 /**
- * 歌曲对象缓存（0.1.20）：PlayEventLog 只存歌曲 id/源/歌手，回顾歌单
- * 与重温回顾要把 id 还原成完整 [Song]（歌名/封面）。本缓存由
+ * 歌曲对象缓存（0.1.20）：PlayEventLog 只存歌曲 id/源/歌手，音乐记忆
+ * 与听歌统计要把 id 还原成完整 [Song]（歌名/封面）。本缓存由
  * AppViewModel 在每次 play/playNext 时写入队列里的歌——事件只来自
  * 播放，所以「播过的歌」必在这里（LRU 挤掉的除外，那时网易云歌还可
  * 经 songDetail 兜底，QQ/本地歌跳过，见本轮 NOTES 的覆盖限制）。

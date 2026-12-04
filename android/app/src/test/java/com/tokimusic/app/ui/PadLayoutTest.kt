@@ -55,10 +55,14 @@ class PadLayoutTest {
 
     @Test
     fun playerCoverWidthIsSevenEighthsOfInnerWidth() {
-        // 1280 窗口：左列 640 − 边距 48 = 592 → 封面 518（旧整幅 592）。
-        assertEquals(518f, padPlayerCoverWidthDp(592f), 0.01f)
-        // 800 窗口：左列 400 − 48 = 352 → 308。
-        assertEquals(308f, padPlayerCoverWidthDp(352f), 0.01f)
+        // 本轮（0136）第 5 条改口径：系数 87.5% → 80%，下限 328dp
+        // （控制行硬下限，封面与控制簇同宽对齐），上限内宽。
+        // 1280 窗口：左列 640 − 边距 48 = 592 → 592 × 0.8 = 473.6。
+        assertEquals(473.6f, padPlayerCoverWidthDp(592f), 0.01f)
+        // 800 窗口：左列 400 − 48 = 352 → 0.8 倍 281.6 < 328 下限 → 328。
+        assertEquals(328f, padPlayerCoverWidthDp(352f), 0.01f)
+        // 内宽恰 410（0.8 倍 = 328）是下限与系数的交点。
+        assertEquals(328f, padPlayerCoverWidthDp(410f), 0.01f)
         assertEquals(0f, padPlayerCoverWidthDp(0f), 0.01f)
         assertEquals(0f, padPlayerCoverWidthDp(-10f), 0.01f)
     }
@@ -71,5 +75,18 @@ class PadLayoutTest {
         // 顶栏高不足 60 时钳到 0，不出负内边距。
         assertEquals(0f, com.tokimusic.app.ui.components.artistPillListTopPaddingDp(50f), 0.001f)
         assertEquals(0f, com.tokimusic.app.ui.components.artistPillListTopPaddingDp(0f), 0.001f)
+    }
+
+    @Test
+    fun floatingHeaderShowsOnlyAfterHeaderItemScrollsOut() {
+        // 本轮（0136）第 7 条：悬浮替身判据——Pad 首项下标 0、手机
+        // 首项下标 2（封面 0 + 标题块 1 之后）；首个可见项恰等于
+        // 首项时流内项还在、不显示；越过才显示。
+        assertEquals(0, com.tokimusic.app.ui.components.detailFloatingHeaderIndex(true))
+        assertEquals(2, com.tokimusic.app.ui.components.detailFloatingHeaderIndex(false))
+        org.junit.Assert.assertFalse(com.tokimusic.app.ui.components.floatingHeaderVisible(0, 0))
+        org.junit.Assert.assertTrue(com.tokimusic.app.ui.components.floatingHeaderVisible(1, 0))
+        org.junit.Assert.assertFalse(com.tokimusic.app.ui.components.floatingHeaderVisible(2, 2))
+        org.junit.Assert.assertTrue(com.tokimusic.app.ui.components.floatingHeaderVisible(3, 2))
     }
 }

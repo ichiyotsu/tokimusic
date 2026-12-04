@@ -99,7 +99,13 @@ fun TokiText(
 }
 
 /** 底字体判定（与 TokiText 同规则）：语言字体只在调用处没指定、
- * 或指定的是 InterFamily（= 没路由）时接管；其余显式字体尊重。 */
+ * 或指定的是 InterFamily（= 没路由）时接管；其余显式字体尊重。
+ * 本轮（0133）第 2 条：DEFAULT（纯拉丁/数字文本）不再回落
+ * style.fontFamily——主题 Typography 本轮改用 ChromeFamily
+ * （苹方居首，服务 Material3 内部文字），若 TokiText 继续从
+ * style 取字体，App 代码的纯拉丁文会被苹方拉丁字形接管。
+ * 改为显式 InterFamily：拉丁归 Inter 的口径在 TokiText 层锁死，
+ * 与主题族的选择互不影响。 */
 private fun tokiBaseFamily(text: String, explicit: FontFamily?, style: TextStyle): FontFamily? {
     val language = when (textFontKind(text)) {
         TextFontKind.JP -> JpBoldFamily
@@ -110,7 +116,7 @@ private fun tokiBaseFamily(text: String, explicit: FontFamily?, style: TextStyle
     return when {
         language != null && (explicit == null || explicit == InterFamily) -> language
         explicit != null -> explicit
-        else -> style.fontFamily
+        else -> InterFamily
     }
 }
 

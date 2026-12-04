@@ -204,6 +204,28 @@ fun ArtistScreen(
     val totalCount = if ((a?.musicSize ?: 0) > 0) a!!.musicSize else allSongs.size
     val totalMs = allSongs.sumOf { it.durationMs }
     var section by remember { mutableStateOf(ArtistSection.Songs) }
+    // 本轮（0136）第 7 条：「歌曲 x/x · 专辑」pill 行一份两用——
+    // 流内是列表第一项，滚过它之后同一份内容作悬浮替身钉在顶栏
+    // 下方（DetailScaffold 的 floatingHeader 机制，Pad/手机同）。
+    val artistPillRow: @Composable () -> Unit = {
+        // 第 12 项：歌曲 / 专辑分段切换，默认歌曲。
+        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SectionPill(
+                // QQ 歌手没有网易云听歌榜交集（x 恒为 0），
+                // 只显示全部歌曲数（0.1.15 第 2 项）。
+                text = if (isQq) stringResource(R.string.artist_songs_total, totalCount) else stringResource(R.string.artist_songs_listened, listenedCount, totalCount),
+                selected = section == ArtistSection.Songs,
+                coverColors = coverColors,
+                onClick = { section = ArtistSection.Songs },
+            )
+            SectionPill(
+                text = stringResource(R.string.artist_albums_tab),
+                selected = section == ArtistSection.Albums,
+                coverColors = coverColors,
+                onClick = { section = ArtistSection.Albums },
+            )
+        }
+    }
     // 0.1.18 第 18 项：外壳改用与歌单页共用的 DetailScaffold（渐变 +
     // 折叠封面 + 标题块 + 底部淡出 + 悬浮标题联动）；歌曲行改
     // DetailSongRow——小圆角 4dp → 8dp、行上下内边距 2dp → 4dp（间距
@@ -215,6 +237,18 @@ fun ArtistScreen(
         coverColors = coverColors,
         gradientBottom = tokiPageColor(),
         pad = pad,
+        // 本轮（0136）第 7 条：Pad 歌手页改 5:5（此前走脚手架默认
+        // 4:6）——左半歌手信息（封面半高 + 标题块），右半歌曲/专辑
+        // 列表，与脚手架既有信息结构一致、只是权重改平分。
+        padInfoWeight = 5f,
+        padListWeight = 5f,
+        // 本轮（0136）第 7 条：pill 行悬浮——Pad 的停靠 top 与流内
+        // 停靠位置同值（artistPillListTopPaddingDp，即与关注钮同行
+        // 的列表顶）；手机的停靠 top = 顶栏高 topPadding（pill 钉
+        // 在悬浮标题栏正下方，行内自带 8dp 上下 padding 即与标题
+        // 之间的现有间距）。
+        floatingHeader = artistPillRow,
+        floatingHeaderTopPadding = if (pad) artistPillListTopPaddingDp(topPadding.value).dp else topPadding,
         // 本轮（0132）第 14 条 (1)(2)：Pad 列表顶对齐口径——第一项
         // pill 行与顶栏关注钮同行居中、歌曲行从钮以下开始（几何见
         // artistPillListTopPaddingDp）；手机该参数不被脚手架使用。
@@ -248,7 +282,12 @@ fun ArtistScreen(
                     // SettingsStore.artistFollowTimeMs 的注释）。
                     if (isFollowed && !isQq) {
                         val followMs = vm.artistFollowTimeMs(it.id)
-                        if (followMs > 0L) stringResource(R.string.artist_followed_days, followDays(followMs, System.currentTimeMillis())) else ""
+                        // 本轮（0136）第 4 条：补记（seeded）的记录是首次
+                        // 同步时刻、不是真实关注时刻，算出的天数是错的
+                        // ——不显示（网易云无关注时间字段、真实时长无法
+                        // 同步，结论见 NOTES 第 4 条）。只有在 App 内点
+                        // 关注写下的真实记录才显示天数。
+                        if (followMs > 0L && !vm.artistFollowSeeded(it.id)) stringResource(R.string.artist_followed_days, followDays(followMs, System.currentTimeMillis())) else ""
                     } else "",
                 ).filter { s -> s.isNotBlank() }.joinToString(" · ")
             } ?: ""
@@ -317,23 +356,9 @@ fun ArtistScreen(
         },
         listContent = {
             item {
-                // 第 12 项：歌曲 / 专辑分段切换，默认歌曲。
-                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SectionPill(
-                        // QQ 歌手没有网易云听歌榜交集（x 恒为 0），
-                        // 只显示全部歌曲数（0.1.15 第 2 项）。
-                        text = if (isQq) stringResource(R.string.artist_songs_total, totalCount) else stringResource(R.string.artist_songs_listened, listenedCount, totalCount),
-                        selected = section == ArtistSection.Songs,
-                        coverColors = coverColors,
-                        onClick = { section = ArtistSection.Songs },
-                    )
-                    SectionPill(
-                        text = stringResource(R.string.artist_albums_tab),
-                        selected = section == ArtistSection.Albums,
-                        coverColors = coverColors,
-                        onClick = { section = ArtistSection.Albums },
-                    )
-                }
+                // 本轮（0136）第 7 条：pill 行内容抽到 artistPillRow
+                // 一份两用（流内第一项 + 悬浮替身），此处只调用。
+                artistPillRow()
             }
             if (section == ArtistSection.Songs) {
                 // QQ 模式：行内歌手名点按按 Long id 标注，查本页

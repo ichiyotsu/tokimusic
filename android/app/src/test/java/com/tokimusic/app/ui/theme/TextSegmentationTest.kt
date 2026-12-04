@@ -89,10 +89,13 @@ class TextSegmentationTest {
 
     @Test
     fun latinTextIsSingleLanguageRunWithInterPunctInside() {
-        // 拉丁文本：字母是语言段（底字体本就是 Inter 时整段直出），
-        // 数字标点是 Inter 段——分段结果仍须正确切分。
+        // 本轮（0136）第 2 条改口径：拉丁字母本身就是 Inter 段，
+        // "Track 07!" 整串连成一个 Inter 段（空格留在语言侧、把
+        // 前后两段隔开——空格不是 Inter 段，见 lettersAndCjkStayLanguage
+        // 对 interPreferredCodePoint 的锁定；分段谓词 interRunCodePoint
+        // 不含空格，空格随其所在文本的底字体渲染）。
         assertEquals(
-            listOf("Track " to false, "07!" to true),
+            listOf("Track" to true, " " to false, "07!" to true),
             runsOf("Track 07!"),
         )
     }
@@ -100,7 +103,52 @@ class TextSegmentationTest {
     @Test
     fun emptyAndPureTexts() {
         assertTrue(segmentTextRuns("").isEmpty())
-        assertEquals(listOf("abc" to false), runsOf("abc"))
+        // 本轮（0136）第 2 条：纯拉丁字母整段是 Inter 段。
+        assertEquals(listOf("abc" to true), runsOf("abc"))
         assertEquals(listOf("123" to true), runsOf("123"))
+    }
+
+    @Test
+    fun latinLettersAreInterRuns() {
+        // 本轮（0136）第 2 条：字母谓词按 inter.ttf 实测 cmap 定界。
+        for (c in 'a'..'z') assertTrue("letter $c", interLatinLetterCodePoint(c.code))
+        for (c in 'A'..'Z') assertTrue("letter $c", interLatinLetterCodePoint(c.code))
+        assertTrue(interLatinLetterCodePoint(0x00E9)) // é
+        assertTrue(interLatinLetterCodePoint(0x00C0)) // À
+        assertTrue(interLatinLetterCodePoint(0x0101)) // ā
+        assertTrue(interLatinLetterCodePoint(0x1E00)) // Ḁ
+        // Inter 缺的三个口子留在语言段。
+        assertFalse(interLatinLetterCodePoint(0x0149)) // ŉ
+        assertFalse(interLatinLetterCodePoint(0x01C4)) // Ǆ
+        assertFalse(interLatinLetterCodePoint(0x1E9C)) // ẜ
+        // Extended-C 起 Inter 无字形，不切。
+        assertFalse(interLatinLetterCodePoint(0x2C60))
+        assertFalse(interLatinLetterCodePoint(0xA720))
+        // 并集谓词：字母/数字/标点都命中，汉字/假名/空格不命中。
+        assertTrue(interRunCodePoint('A'.code))
+        assertTrue(interRunCodePoint('5'.code))
+        assertTrue(interRunCodePoint(','.code))
+        assertFalse(interRunCodePoint('歌'.code))
+        assertFalse(interRunCodePoint('あ'.code))
+        assertFalse(interRunCodePoint(' '.code))
+    }
+
+    @Test
+    fun mixedChineseEnglishTitleSplitsLatinRuns() {
+        // 本轮（0136）第 2 条原始场景：中文标题夹英文单词——英文走
+        // Inter、汉字走苹方；更新说明行同理（Android 开头拉丁段）。
+        assertEquals(
+            listOf("中文" to false, "Title" to true, "歌" to false),
+            runsOf("中文Title歌"),
+        )
+        assertEquals(
+            listOf("Android" to true, "加入了逐字歌词" to false),
+            runsOf("Android加入了逐字歌词"),
+        )
+        // 日语行夹英文单词同规则（JP 底字体下英文段也切给 Inter）。
+        assertEquals(
+            listOf("アイドル" to false, "Master" to true),
+            runsOf("アイドルMaster"),
+        )
     }
 }

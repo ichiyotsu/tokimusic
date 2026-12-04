@@ -28,13 +28,14 @@ class PlayModeTest {
 
     @Test
     fun queueSegmentAlwaysSelectsExactlyOne() {
-        // 本轮（0124）第 5 项：五种模式逐一映射到 0/1/2 三段之一，
-        // 循环两模式归顺序段——任何状态下恰有一段选中。
+        // 0124 第 5 项 + 本轮（0135）：三段 = 顺序 / 随机 / 循环
+        // （RepeatOne）；RepeatAll 与 Reverse 已无顶栏入口，归顺序段
+        // ——任何状态下恰有一段选中。
         assertEquals(0, queueModeSegment(PlayMode.Sequential))
         assertEquals(1, queueModeSegment(PlayMode.Shuffle))
-        assertEquals(2, queueModeSegment(PlayMode.Reverse))
+        assertEquals(2, queueModeSegment(PlayMode.RepeatOne))
         assertEquals(0, queueModeSegment(PlayMode.RepeatAll))
-        assertEquals(0, queueModeSegment(PlayMode.RepeatOne))
+        assertEquals(0, queueModeSegment(PlayMode.Reverse))
     }
 
     @Test
@@ -112,6 +113,67 @@ class PlayModeTest {
         assertEquals(1, prevReverseIndex(queueSize = 5, currentIndex = 0))
         assertNull(prevReverseIndex(queueSize = 5, currentIndex = 4))
         assertNull(prevReverseIndex(queueSize = 1, currentIndex = 0))
+    }
+
+    // ---- 本轮（0135）：nextIndexForMode 五模式「下一首」决策 ----
+
+    @Test
+    fun nextForSequentialAdvancesAndStopsAtEnd() {
+        assertEquals(1, nextIndexForMode(PlayMode.Sequential, queueSize = 5, currentIndex = 0))
+        assertEquals(4, nextIndexForMode(PlayMode.Sequential, queueSize = 5, currentIndex = 3))
+        assertNull(nextIndexForMode(PlayMode.Sequential, queueSize = 5, currentIndex = 4))
+        assertNull(nextIndexForMode(PlayMode.Sequential, queueSize = 1, currentIndex = 0))
+    }
+
+    @Test
+    fun nextForShuffleNeverPicksCurrent() {
+        val random = Random(99)
+        repeat(200) {
+            val next = nextIndexForMode(PlayMode.Shuffle, queueSize = 6, currentIndex = 4, random = random)
+            assertTrue(next in 0 until 6)
+            assertNotEquals(4, next)
+        }
+        // 两首时必是另一首；一首时无处可跳。
+        assertEquals(1, nextIndexForMode(PlayMode.Shuffle, queueSize = 2, currentIndex = 0, random = Random(3)))
+        assertNull(nextIndexForMode(PlayMode.Shuffle, queueSize = 1, currentIndex = 0))
+    }
+
+    @Test
+    fun nextForReverseGoesBackAndStopsAtHead() {
+        assertEquals(2, nextIndexForMode(PlayMode.Reverse, queueSize = 5, currentIndex = 3))
+        assertEquals(0, nextIndexForMode(PlayMode.Reverse, queueSize = 5, currentIndex = 1))
+        assertNull(nextIndexForMode(PlayMode.Reverse, queueSize = 5, currentIndex = 0))
+        assertNull(nextIndexForMode(PlayMode.Reverse, queueSize = 1, currentIndex = 0))
+    }
+
+    @Test
+    fun nextForRepeatAllWrapsAround() {
+        assertEquals(3, nextIndexForMode(PlayMode.RepeatAll, queueSize = 5, currentIndex = 2))
+        assertEquals(0, nextIndexForMode(PlayMode.RepeatAll, queueSize = 5, currentIndex = 4))
+        // 单曲：回绕到自己（重播）。
+        assertEquals(0, nextIndexForMode(PlayMode.RepeatAll, queueSize = 1, currentIndex = 0))
+    }
+
+    @Test
+    fun nextForRepeatOneIsAlwaysCurrent() {
+        // 用户原话：循环模式只能选中当前歌曲反复播放——任何位置、
+        // 包括队尾与单曲，目标都是当前曲自己。
+        for (size in 1..6) {
+            for (i in 0 until size) {
+                assertEquals(i, nextIndexForMode(PlayMode.RepeatOne, queueSize = size, currentIndex = i))
+            }
+        }
+    }
+
+    @Test
+    fun nextForInvalidInputsIsNull() {
+        // 空队列 / 下标越界：五种模式一律不动。
+        val modes = listOf(PlayMode.Sequential, PlayMode.Shuffle, PlayMode.Reverse, PlayMode.RepeatAll, PlayMode.RepeatOne)
+        for (mode in modes) {
+            assertNull(nextIndexForMode(mode, queueSize = 0, currentIndex = 0))
+            assertNull(nextIndexForMode(mode, queueSize = 5, currentIndex = -1))
+            assertNull(nextIndexForMode(mode, queueSize = 5, currentIndex = 5))
+        }
     }
 
     @Test

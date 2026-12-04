@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -89,6 +88,7 @@ import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.ui.AppViewModel
 import com.tokimusic.app.ui.GridCellBounds
 import com.tokimusic.app.ui.gridCellWidthDp
+import com.tokimusic.app.ui.homeRecommendGridHeightDp
 import com.tokimusic.app.ui.homeRecommendPlaylistVisibleCount
 import com.tokimusic.app.ui.theme.fontFamilyForText
 import com.tokimusic.app.ui.components.PlaylistCard
@@ -312,7 +312,7 @@ fun HomeScreen(
         // Daily 30 / For You）合并成一个可重排区——长按拖动换位，
         // 顺序存 SettingsStore（HomeBlockOrder）；隐藏的块不渲染，
         // 存储顺序对可见块生效。其他分区（最近播放/推荐歌单/新歌/
-        // 回顾/音乐记忆）不参与，位置不变。
+        // 音乐记忆）不参与，位置不变。
         val visibleBlocks = blockOrder.filter { key ->
             when (key) {
                 HomeBlockOrder.DAILY -> showDaily
@@ -393,7 +393,7 @@ fun HomeScreen(
         // 本轮（0127）第 17 条：主页「最近播放」区已整段删除（原 0124
         // 第 22 项的本机 PlayEventLog 横排卡）。资料库「歌曲」页的
         // 最近播放是另一套（MineUiState.recent + 资料库自己的列表），
-        // 不受影响；回顾 / 音乐记忆区（同为 PlayEventLog 数据）保留。
+        // 不受影响；音乐记忆区（同为 PlayEventLog 数据）保留。
         // Sixth round, batch 2, item 33 (overrides item 8's 2 rows):
         // recommended playlists in a 3-row horizontal grid, each card
         // badged with its source when both are on. 0.1.18 第 14 项：
@@ -408,13 +408,23 @@ fun HomeScreen(
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Spacer(Modifier.height(8.dp))
-                // 本轮（0132）第 8 条：Pad 上一屏可见数量按宽度适配
-                // （homeRecommendPlaylistVisibleCount：列数 = 内容宽能
-                // 放下几个 140dp 卡 + 间距，× 2 行）；手机取全部（横滑）。
+                // 本轮（0132）第 8 条：Pad 上一屏可见数量按宽度适配；
+                // 本轮（0134）第 5 条修正口径：列数按封面最小尺寸
+                // 128dp 反推（能放多少放多少），卡宽 = 内容宽按列数
+                // 均分并钳制在 128–200dp；数据源用全池 playlistsFull
+                // 与 QQ 全表交错（窗口版 playlists 只有 12 张，Pad 上
+                // 一行会被截在 6 列）。手机取全部（横滑、卡宽 140）。
+                val recommendContentWidthDp = LocalConfiguration.current.screenWidthDp - 48
+                val padCellWidthDp = if (pad) {
+                    gridCellWidthDp(recommendContentWidthDp.toFloat(), GridCellBounds.COVER_MIN_DP, GridCellBounds.COVER_MAX_DP)
+                } else {
+                    GridCellBounds.PLAYLIST_CARD_DP
+                }
                 val visiblePlaylists = if (pad) {
-                    allPlaylists.take(
-                        homeRecommendPlaylistVisibleCount((LocalConfiguration.current.screenWidthDp - 48).toFloat()),
-                    )
+                    interleavePlaylists(
+                        home.playlistsFull.ifEmpty { home.playlists },
+                        home.qqPlaylists,
+                    ).take(homeRecommendPlaylistVisibleCount(recommendContentWidthDp.toFloat()))
                 } else {
                     allPlaylists
                 }
@@ -424,15 +434,17 @@ fun HomeScreen(
                     // 本轮（0132）第 13 条：424 给每行 204dp，但 PlaylistCard
                     // 实际高 216dp（封面 140 + 间距 8 + 标题 2 行 48 + 计数
                     // 行 20），计数行被格子底边裁掉约半行——总高改
-                    // 2×216 + 16 = 448dp。
+                    // 2×216 + 16 = 448dp。本轮（0134）第 5 条：总高改按
+                    // 实际卡宽由 homeRecommendGridHeightDp 算（卡宽 140
+                    // 时仍是 448，手机不变）。
                     rows = GridCells.Fixed(2),
-                    modifier = Modifier.fillMaxWidth().height(448.dp),
+                    modifier = Modifier.fillMaxWidth().height(homeRecommendGridHeightDp(padCellWidthDp).dp),
                     contentPadding = PaddingValues(horizontal = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     items(visiblePlaylists, key = { it.id }) { playlist ->
-                        PlaylistCard(playlist, showSourceBadge = bothEnabled) { onOpenPlaylist(playlist.id) }
+                        PlaylistCard(playlist, showSourceBadge = bothEnabled, cardWidth = padCellWidthDp.dp) { onOpenPlaylist(playlist.id) }
                     }
                 }
             }
@@ -465,38 +477,19 @@ fun HomeScreen(
                 }
             }
         }
-        // 0.1.20 第 6 项：回顾歌单——过去月份的月度回顾（数据来自
-        // PlayEventLog，与算法推荐共用同一批事件；每月不同歌曲 ≥10
-        // 才生成，VM 已过滤）。卡片与每日推荐同版式（200/260）：封面
-        // 是音乐记忆生成封面（0125 第 6 项：同类色 45° 渐变 + 大字
-        // OCT'26 + 副标「音乐记忆 · M月」），点开走虚拟歌单详情。
-        if (home.retrospectives.isNotEmpty()) {
-            item {
-                TokiText(stringResource(R.string.home_retrospective), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    items(home.retrospectives, key = { it.first }) { (monthKey, songs) ->
-                        RetrospectiveCard(monthKey, songs) {
-                            onOpenPlaylist(com.tokimusic.app.player.Retrospective.playlistId(monthKey))
-                        }
-                    }
-                }
-            }
-        }
         // 音乐记忆（0124 第 11 项起；0127 第 18 条改生命周期）：
-        // 当前月回顾歌单（作者 TokiMusic，PlayEventLog 按月派生，
-        // VM 的 refreshRetrospectives 算出，新播放事件落库即刷新——
-        // 当月实时更新；跨月后本卡自动换到新月，旧月转入上方「回顾」
-        // 并冻结）。当月无播放记录时显示空态卡（不编造歌曲、不可点）。
+        // 当前月歌单（作者 TokiMusic，PlayEventLog 按月派生，
+        // VM 的 refreshMusicMemory 算出，新播放事件落库即刷新——
+        // 当月实时更新；跨月后本卡自动换到新月）。本轮（0134）起
+        // 它是唯一的回顾功能：原「回顾」区（过去月份逐月成卡）已
+        // 按用户口径删除。当月无播放记录时显示空态卡（不编造歌曲、
+        // 不可点）。
         item {
             TokiText(stringResource(R.string.home_memory), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(8.dp))
             if (home.memorySongs.isNotEmpty() && home.memoryMonthKey != 0) {
                 // 本轮（0125）第 6 项：音乐记忆改歌单卡形式——生成
-                // 渐变封面宽卡（与回顾卡同款封面），点开走歌单详情。
+                // 渐变封面宽卡，点开走歌单详情。
                 MemoryCoverCard(
                     monthKey = home.memoryMonthKey,
                     wide = true,
@@ -809,20 +802,6 @@ private fun LocalGeneratedCard(title: String, caption: String, modifier: Modifie
 }
 
 /**
- * 回顾歌单卡（0.1.20 第 6 项）：与每日推荐卡同版式（200/260），
- * 内容走音乐记忆生成封面（本轮 0125 第 6 项，见 [MemoryCoverCard]）。
- */
-@Composable
-private fun RetrospectiveCard(monthKey: Int, songs: List<Song>, onClick: () -> Unit) {
-    MemoryCoverCard(
-        monthKey = monthKey,
-        wide = false,
-        modifier = Modifier.height(195.dp).aspectRatio(200f / 260f),
-        onClick = onClick,
-    )
-}
-
-/**
  * 音乐记忆生成封面歌单卡（本轮 0125 第 6 项）：封面不用图片——
  * Retrospective.coverColors 按年月种子选的同类色 3 色做 45° 渐变
  * （深/浅两套按主题选，同月恒定）。
@@ -831,7 +810,8 @@ private fun RetrospectiveCard(monthKey: Int, songs: List<Song>, onClick: () -> U
  * 明度；副标「音乐记忆 · 11月」移到卡片左下角；旧版左下的统计
  * 小字（「N 首 · TokiMusic」）整行删除。wide 宽卡宽度随标题内容
  * 收拢（调用方不再给满宽/比例），高度 = 标题 + 40dp 间隔 + 副标；
- * 窄版（回顾横排）尺寸由调用方固定，副标靠 weight 间隔沉底。
+ * 窄版（wide = false）尺寸由调用方固定，副标靠 weight 间隔沉底
+ * （本轮 0134 删回顾区后窄版暂无调用方，保留形态以备复用）。
  */
 @Composable
 private fun MemoryCoverCard(

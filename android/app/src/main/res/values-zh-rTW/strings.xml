@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TokiMusic</string>
-    <string name="nav_home">主頁</string>
-    <string name="nav_library">資料庫</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_library">Library</string>
     <string name="nav_search">搜尋</string>
     <string name="common_cancel">取消</string>
     <string name="common_confirm">確認</string>
@@ -46,6 +46,8 @@
     <string name="settings_companion_netease_title">NeteaseMusic 陪伴</string>
     <string name="settings_companion_netease_desc">註冊天數，由 NeteaseMusic 返回。</string>
     <string name="settings_joined_days">已加入 %1$d 天</string>
+    <string name="achievement_joined_label">已加入天數</string>
+    <string name="achievement_day_unit">天</string>
     <string name="settings_joined_days_unknown">已加入 — 天</string>
     <string name="settings_achieved">已達成</string>
     <string name="settings_achieved_days_unknown">已達成（天數未知）</string>
@@ -58,7 +60,7 @@
     <string name="settings_scrobble_desc">開啟後，播放的歌曲會同步到你的 NeteaseMusic 聽歌記錄；僅上報此來源的歌曲，需要先登入。</string>
     <string name="settings_algo_unavailable">演算法推薦暫不可用</string>
     <string name="settings_algo">演算法推薦</string>
-    <string name="settings_algo_desc">關閉時，推薦歌單與推薦新歌按音樂源的預設順序；開啟後，按你的聽歌口味重新排序。播放記錄只儲存在本機（不上傳），用於口味畫像與回顧歌單；畫像存內部儲存、更新不丟，定期整理成月度彙總，不會無限增長。</string>
+    <string name="settings_algo_desc">關閉時，推薦歌單與推薦新歌按音樂源的預設順序；開啟後，按你的聽歌口味重新排序。播放記錄只儲存在本機（不上傳），用於口味畫像與音樂記憶；畫像存內部儲存、更新不丟，定期整理成月度彙總，不會無限增長。</string>
     <string name="settings_check_update_on_start">啟動時檢查更新</string>
     <string name="settings_check_update_on_start_desc">每次開啟軟體時檢查一次新版本；關閉後只在設定裡手動檢查。</string>
     <string name="settings_update_latest">已是最新版本</string>
@@ -112,7 +114,7 @@
     <string name="settings_qr_expired_regenerating">二維碼已過期，正在重新生成…</string>
     <string name="settings_qr_use_app">使用 NeteaseMusic App 掃碼</string>
     <string name="settings_enable_source_title">啟用%1$s？</string>
-    <string name="settings_enable_source_desc">啟用後主頁、資料庫與搜尋將顯示%1$s 的內容。</string>
+    <string name="settings_enable_source_desc">啟用後Home、Library與搜尋將顯示%1$s 的內容。</string>
     <string name="settings_disable_source_title">停用%1$s？</string>
     <string name="settings_disable_source_desc">停用後該源的內容不再顯示，本地播放不受影響。</string>
     <string name="settings_logout_source_title">退出登入%1$s？</string>
@@ -148,12 +150,11 @@
     <string name="account_sync_data_note">同步資料儲存在你自己 Google Drive 的應用專屬資料夾中（tokimusic-sync.json），包含設定偏好、音樂等級、口味記錄、已下載歌單結構與喜歡歌曲的身份資訊，不包含音訊檔案，也不包含任何登入憑據。刪除該檔案即可清除雲端同步資料。</string>
     <string name="account_unbind_title">解綁 Google 賬號？</string>
     <string name="account_unbind_desc">解綁後將停止 Drive 同步；已同步到 Drive 的資料不會被刪除，App 本地資料不受影響。</string>
-    <string name="home_title">主頁</string>
+    <string name="home_title">Home</string>
     <string name="home_recommend_playlists">推薦歌單</string>
     <string name="home_recommend_songs">推薦新歌</string>
     <string name="home_daily">每日推薦</string>
     <string name="home_radar">私人雷達</string>
-    <string name="home_retrospective">回顧</string>
     <string name="home_memory">音樂記憶</string>
     <string name="home_memory_empty_title">10\'26 音樂記憶</string>
     <string name="home_no_play_records">暫無播放記錄</string>
@@ -169,7 +170,7 @@
     <string name="home_memory_creator_count">%1$d 首 · TokiMusic</string>
     <string name="home_artist_separator">，</string>
     <string name="home_more_artists_suffix">等</string>
-    <string name="library_title">資料庫</string>
+    <string name="library_title">Library</string>
     <string name="library_liked">收藏</string>
     <string name="library_playlists">歌單</string>
     <string name="library_artists">歌手</string>
@@ -207,6 +208,7 @@
     <string name="library_imported_tap_scan">已匯入 %1$d 首 · 點按掃描匯入</string>
     <string name="library_music_level">音樂等級</string>
     <string name="library_listening_time">聽歌時長</string>
+    <string name="library_estimate_badge">估算</string>
     <string name="level_max_suffix">Lv.%1$d · 滿級</string>
     <string name="level_max">滿級</string>
     <string name="level_requirements">達成條件</string>
@@ -219,7 +221,6 @@
     <string name="level_rule_complete_progress">今日已完成 %1$d 首 · +%2$d 分</string>
     <string name="memory_cover_subtitle">音樂記憶 · %1$d月</string>
     <string name="memory_playlist_name">%1$s 音樂記憶</string>
-    <string name="retrospective_playlist_name">%1$d年%2$d月回顧</string>
     <string name="player_favorite">收藏</string>
     <string name="player_no_current_song">暫無播放中的歌曲</string>
     <string name="player_qq_artist_unsupported">QQ 歌手詳情暫不支援</string>
@@ -239,6 +240,7 @@
     <string name="player_mode_sequence">順序播放</string>
     <string name="player_mode_shuffle">隨機播放</string>
     <string name="player_mode_reverse">倒序播放</string>
+    <string name="player_mode_loop">循環播放</string>
     <string name="player_queue_title">繼續播放</string>
     <string name="player_from_source">來自 %1$s</string>
     <string name="player_cast">投放</string>
@@ -258,7 +260,7 @@
     <string name="search_tab_lyrics">歌詞</string>
     <string name="search_hint">搜尋歌曲、歌手、歌單</string>
     <string name="search_hint_local_mode">本地模式下搜尋不可用</string>
-    <string name="search_local_mode_note">本地模式下搜尋不可用，本地歌曲在主頁瀏覽。</string>
+    <string name="search_local_mode_note">本地模式下搜尋不可用，本地歌曲在Home瀏覽。</string>
     <string name="search_searching">搜尋中…</string>
     <string name="search_results">搜尋結果</string>
     <string name="search_qq_artist_unsupported">QQ 歌手詳情暫不支援</string>
@@ -492,7 +494,6 @@
     <string name="err_yt_empty_id">videoId 為空</string>
     <string name="err_yt_vr_failed">ANDROID_VR 失敗</string>
     <string name="err_unknown">未知錯誤</string>
-    <string name="msg_retrospective_name">%1$d年%2$d月回顧</string>
     <string name="err_network">網路錯誤</string>
     <string name="stats_netease_hours">Netease %1$s</string>
     <string name="detail_resume">繼續播放</string>

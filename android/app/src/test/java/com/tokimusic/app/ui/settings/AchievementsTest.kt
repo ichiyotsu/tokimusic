@@ -18,7 +18,9 @@ class AchievementsTest {
     @Test
     fun tokiMusicOnly() {
         val entries = joinedDaysEntries(now - 3 * day, null, now)
-        assertEquals(listOf(JoinedDayEntry("TokiMusic", R.drawable.ic_launcher_foreground, 3)), entries)
+        // 本轮（0136）第 11 条：joinedDateText = firstLoginMs 的
+        // UTC 日期（now − 3 天 = 2001-09-06，脚本核准）。
+        assertEquals(listOf(JoinedDayEntry("TokiMusic", R.drawable.ic_launcher_foreground, 3, "2001-09-06")), entries)
     }
 
     @Test
@@ -34,6 +36,18 @@ class AchievementsTest {
         val entries = joinedDaysEntries(now - 5 * day, 100, now)
         assertEquals(listOf("TokiMusic", "NeteaseMusic"), entries.map { it.label })
         assertEquals(listOf(5, 100), entries.map { it.days })
+        // 本轮（0136）第 11 条：日期——TokiMusic 是 firstLoginMs 的
+        // 真实日期（2001-09-04）；NeteaseMusic 由 createDays 反推
+        // （now − 100 天 = 2001-06-01，网易云无可用时间戳，见
+        // joinedDaysEntries 注释）。
+        assertEquals(listOf("2001-09-04", "2001-06-01"), entries.map { it.joinedDateText })
+    }
+
+    @Test
+    fun formatJoinDateIsUtcYmd() {
+        // 本轮（0136）第 11 条：固定 UTC + yyyy-MM-dd，设备时区无关。
+        assertEquals("2001-09-09", formatJoinDate(now))
+        assertEquals("1970-01-01", formatJoinDate(0L))
     }
 
     @Test

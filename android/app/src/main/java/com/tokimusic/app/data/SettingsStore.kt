@@ -110,7 +110,7 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
     /** 算法推荐开关（0.1.18 引入，默认关；0.1.21 热修一度撤除，本轮按
      * 用户口径恢复）：关 = 推荐歌单/新歌按所选音乐源的默认内容与顺序；
      * 开 = 口味画像重排/加权介入推荐。播放事件记录与此开关无关
-     * （0.1.20 起常开，供回顾歌单与画像积累）。 */
+     * （0.1.20 起常开，供音乐记忆与画像积累）。 */
     var algorithmRecommendEnabled: Boolean get() = prefs.getBoolean("algorithm_recommend_enabled", true)
         set(v) { prefs.edit().putBoolean("algorithm_recommend_enabled", v).apply() }
     /** 听歌记录上报开关（0.1.17 第 13 项，默认开——用户 2026-11-25 定）：
@@ -119,7 +119,7 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
         set(v) { prefs.edit().putBoolean(SCROBBLE_KEY, v).apply() }
     /**
      * 播放事件库上次瘦身整理的时间（0.1.21）：启动时距今超过一周
-     * 才再跑一次月度聚合+剪除。事件记录常开（供回顾歌单与口味
+     * 才再跑一次月度聚合+剪除。事件记录常开（供音乐记忆与口味
      * 画像），与算法推荐开关无关——开关只决定画像是否介入推荐
      * 排序（见 algorithmRecommendEnabled）。
      */
@@ -255,6 +255,24 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
     }
     fun clearArtistFollowTimeMs(artistId: Long) {
         prefs.edit().remove("artist_follow_time_$artistId").apply()
+    }
+    /**
+     * 关注时间是否为「补记」的（本轮 0136 第 4 条）：网易云
+     * /artist/sublist 没有关注时间字段（上游模块源码核实，见
+     * NOTES），真实关注时长无从同步——loadArtists 给「已关注但无
+     * 本地记录」的歌手补记的时间是首次同步时刻、不是真实关注
+     * 时刻，拿它算出的「关注 X 天」是错的。本标记区分两种记录：
+     * 只有在 App 内点关注写下的时间（seeded = false）才可信、才
+     * 显示天数；补记的（seeded = true）不显示天数（UI 隐藏整行
+     * 数字，见 ArtistScreen / LibraryScreen）。取关时随时间一并
+     * 清除；在 App 内重新关注会写真实时间并清标记。
+     */
+    fun artistFollowSeeded(artistId: Long): Boolean = prefs.getBoolean("artist_follow_seeded_$artistId", false)
+    fun setArtistFollowSeeded(artistId: Long, seeded: Boolean) {
+        prefs.edit().putBoolean("artist_follow_seeded_$artistId", seeded).apply()
+    }
+    fun clearArtistFollowSeeded(artistId: Long) {
+        prefs.edit().remove("artist_follow_seeded_$artistId").apply()
     }
 
     /**

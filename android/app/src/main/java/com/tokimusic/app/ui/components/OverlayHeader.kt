@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -91,6 +92,12 @@ fun OverlayTitleHeader(
     // 本轮（0125）第 3 项：标题文字正后方的小徽章（如等级页的 "beta"），
     // 非空时在标题 chip 内、标题文字后渲染；样式与页内小徽章同口径。
     titleBadge: String? = null,
+    // 本轮（0133）第 3 项：页名标题（Home / Library）的专用字体——
+    // 非空时标题文字用它 + titleFontWeight 渲染（Fredoka SemiBold）；
+    // 空 = 现状（主题字体 + Bold）。判定在 TokiMusicApp 侧
+    // （isPageNameTitle），本组件只负责应用。
+    titleFontFamily: FontFamily? = null,
+    titleFontWeight: FontWeight? = null,
 ) {
     val density = LocalDensity.current
     val content = MaterialTheme.colorScheme.onSurface
@@ -170,7 +177,8 @@ fun OverlayTitleHeader(
                             currentTitle,
                             modifier = Modifier.weight(1f, fill = false),
                             style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = titleFontWeight ?: FontWeight.Bold,
+                            fontFamily = titleFontFamily,
                             color = content,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
