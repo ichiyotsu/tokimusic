@@ -25,7 +25,19 @@ dependencies {
     // Playback, non-MP3 (0139): VLCJ binds libVLC (loaded dynamically, unmodified)
     // for FLAC and anything else JLayer cannot decode. libVLC is LGPL-2.1+;
     // see src/main/resources/licenses/THIRD_PARTY_NOTICES.md.
-    implementation("uk.co.caprica:vlcj:4.8.2")
+    // 0140: vlcj-natives drags in the JPMS variants of JNA 5.12.1
+    // (jna-jpms / jna-platform-jpms), which are full duplicate copies of the
+    // JNA classes next to the jna / jna-platform 5.17.0 below. The duplicates
+    // collide in the release jars (e.g. 5.12.1's Cleaner$1 references the
+    // access$000 synthetic accessor with its old signature, which 5.17.0's
+    // Cleaner renumbered — ProGuard rightly flagged it as unresolved). This
+    // app runs on the classpath, not the module path, so the JPMS variants
+    // are pure duplication: exclude them and keep exactly one JNA (5.17.0,
+    // which VLCJ uses through the plain com.sun.jna API).
+    implementation("uk.co.caprica:vlcj:4.8.2") {
+        exclude(group = "net.java.dev.jna", module = "jna-jpms")
+        exclude(group = "net.java.dev.jna", module = "jna-platform-jpms")
+    }
     // Platform effects layer only (Windows Mica/Acrylic via DWM): kept out of the TokiUI design code.
     implementation("net.java.dev.jna:jna:5.17.0")
     implementation("net.java.dev.jna:jna-platform:5.17.0")
@@ -38,6 +50,15 @@ tasks.test { useJUnitPlatform() }
 compose.desktop {
     application {
         mainClass = "com.tokimusic.desktop.MainKt"
+        buildTypes.release.proguard {
+            // 0140: the plugin's default ProGuard (7.7.0) failed the Windows
+            // CI packaging on unresolved-reference warnings; the rules file
+            // covers the observed warning classes one by one. The version is
+            // also raised from the 7.7.0 default for wider class-file
+            // version tolerance on the runner's library set.
+            version.set("7.9.1")
+            configurationFiles.from(project.file("proguard-rules.pro"))
+        }
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "TokiMusic"
