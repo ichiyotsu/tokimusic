@@ -1,0 +1,55 @@
+name: Windows
+
+# TokiMusic for Windows: Compose Multiplatform (Desktop/JVM) + Material 3.
+# Written in round 0138 (2026-12-07); takes effect when pushed. No Gradle wrapper is
+# committed (its jar is a binary), so CI installs Gradle 9.6.0 via setup-gradle —
+# the same version used for local verification.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "windows/**"
+      - ".github/workflows/windows.yml"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
+      - name: Unit tests
+        run: gradle test --no-daemon --max-workers=2
+      - name: Package (Exe + Msi)
+        run: gradle packageReleaseExe packageReleaseMsi --no-daemon --max-workers=2
+      # 0139: the installers must carry the bundled libVLC (FLAC playback).
+      # The gradle build downloads the official VLC win64 zip and installs
+      # libvlc.dll + libvlccore.dll + plugins into the app image at app/vlc
+      # before packaging; fail the run if that did not happen.
+      - name: Verify bundled libVLC natives
+        shell: pwsh
+        run: |
+          $vlcDir = "build/compose/binaries/main-release/app/TokiMusic/app/vlc"
+          foreach ($f in @("libvlc.dll", "libvlccore.dll")) {
+            if (-not (Test-Path "$vlcDir/$f")) { throw "missing bundled $f" }
+          }
+          $plugins = (Get-ChildItem "$vlcDir/plugins" -Recurse -Filter *.dll).Count
+          if ($plugins -lt 10) { throw "libVLC plugins folder looks empty ($plugins dlls)" }
+          Write-Host "bundled libVLC OK: $plugins plugin dlls"
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: tokimusic-windows-installers
+          path: |
+            windows/build/compose/binaries/main-release/exe/*.exe
+            windows/build/compose/binaries/main-release/msi/*.msi
+          if-no-files-found: error
