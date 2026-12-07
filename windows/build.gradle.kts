@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "com.tokimusic"
-version = "0.1.0"
+version = "0.1.30"
 
 dependencies {
     implementation(compose.desktop.currentOs)
@@ -62,7 +62,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "TokiMusic"
-            packageVersion = "0.1.0"
+            packageVersion = "0.1.30"
             description = "TokiMusic for Windows"
             vendor = "Toki"
             // App icon (0139): the Android launcher icon, flattened from its
