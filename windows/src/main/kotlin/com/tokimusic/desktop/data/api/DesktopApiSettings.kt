@@ -63,4 +63,137 @@ class DesktopApiSettings(
             persist()
             return now
         }
+
+    /** The app data directory (~/.tokimusic-desktop) — the local stores
+     *  (play events, level, stats, song cache) live next to this file. */
+    val dataDir: File get() = file.parentFile ?: File(System.getProperty("user.home"), ".tokimusic-desktop")
+
+    private fun bool(key: String, default: Boolean): Boolean =
+        props.getProperty(key)?.toBooleanStrictOrNull() ?: default
+
+    private fun putBool(key: String, value: Boolean) {
+        props.setProperty(key, value.toString())
+        persist()
+    }
+
+    private fun string(key: String, default: String = ""): String = props.getProperty(key, default)
+
+    private fun putString(key: String, value: String) {
+        props.setProperty(key, value)
+        persist()
+    }
+
+    // --- Lyrics (Android SettingsStore keys, same defaults; 0141 node 3:
+    // the player/MiniPlayer Pro read these instead of node 2's literals).
+    // show_translation=true, show_romaji=false, karaoke_highlight=true,
+    // lyric_distance_blur=true, lyric_timing_offset_ms=0 (clamped ±500). ---
+    var showTranslation: Boolean
+        get() = bool("showTranslation", true)
+        set(v) = putBool("showTranslation", v)
+
+    var showRomaji: Boolean
+        get() = bool("showRomaji", false)
+        set(v) = putBool("showRomaji", v)
+
+    var karaokeHighlight: Boolean
+        get() = bool("karaokeHighlight", true)
+        set(v) = putBool("karaokeHighlight", v)
+
+    var lyricDistanceBlur: Boolean
+        get() = bool("lyricDistanceBlur", true)
+        set(v) = putBool("lyricDistanceBlur", v)
+
+    var lyricTimingOffsetMs: Int
+        get() = (props.getProperty("lyricTimingOffsetMs")?.toIntOrNull() ?: 0).coerceIn(-500, 500)
+        set(v) {
+            props.setProperty("lyricTimingOffsetMs", v.coerceIn(-500, 500).toString())
+            persist()
+        }
+
+    // --- General / audio / design (Android SettingsStore + ThemePreferences). ---
+    var scrobbleEnabled: Boolean
+        get() = bool("scrobbleEnabled", true)
+        set(v) = putBool("scrobbleEnabled", v)
+
+    var algorithmRecommendEnabled: Boolean
+        get() = bool("algorithmRecommendEnabled", true)
+        set(v) = putBool("algorithmRecommendEnabled", v)
+
+    var checkUpdateOnLaunch: Boolean
+        get() = bool("checkUpdateOnLaunch", true)
+        set(v) = putBool("checkUpdateOnLaunch", v)
+
+    var spatialAudioEnabled: Boolean
+        get() = bool("spatialAudioEnabled", false)
+        set(v) = putBool("spatialAudioEnabled", v)
+
+    /** Persisted dark-theme choice (Android ThemePreferences.lightMode is
+     *  its inverse; default = dark). */
+    var darkTheme: Boolean
+        get() = bool("darkTheme", true)
+        set(v) = putBool("darkTheme", v)
+
+    var reduceMotion: Boolean
+        get() = bool("reduceMotion", false)
+        set(v) = putBool("reduceMotion", v)
+
+    /** NetEase source enable switch (Android setSourceEnabled(NETEASE)). */
+    var neteaseEnabled: Boolean
+        get() = bool("neteaseEnabled", true)
+        set(v) = putBool("neteaseEnabled", v)
+
+    // --- Profile customisation (Android 0.1.13 item 18). ---
+    var customAvatarPath: String
+        get() = string("customAvatarPath")
+        set(v) = putString("customAvatarPath", v)
+
+    var customDisplayName: String
+        get() = string("customDisplayName")
+        set(v) = putString("customDisplayName", v)
+
+    var customUserId: String
+        get() = string("customUserId")
+        set(v) = putString("customUserId", v)
+
+    /** First successful NetEase login (epoch ms; 0 = never). Android
+     *  SettingsStore.firstLoginMs — set once by the login flow, drives the
+     *  TokiMusic join-days entry and the default custom ID. */
+    var firstLoginMs: Long
+        get() = props.getProperty("firstLoginMs")?.toLongOrNull() ?: 0L
+        set(v) {
+            props.setProperty("firstLoginMs", v.toString())
+            persist()
+        }
+
+    // --- Artist follow times (Android SettingsStore artistFollowTimeMs /
+    // artistFollowSeeded, same key shapes): NetEase has no follow-time
+    // field, so the app records locally when the user follows in-app;
+    // records backfilled from the first sublist sync are marked seeded
+    // (not the real follow moment) and the UI never shows a day count
+    // for them (0136 item 4). ---
+    fun artistFollowTimeMs(artistId: Long): Long =
+        props.getProperty("artist_follow_time_$artistId")?.toLongOrNull() ?: 0L
+
+    fun setArtistFollowTimeMs(artistId: Long, value: Long) {
+        props.setProperty("artist_follow_time_$artistId", value.toString())
+        persist()
+    }
+
+    fun clearArtistFollowTimeMs(artistId: Long) {
+        props.remove("artist_follow_time_$artistId")
+        persist()
+    }
+
+    fun artistFollowSeeded(artistId: Long): Boolean =
+        props.getProperty("artist_follow_seeded_$artistId")?.toBooleanStrictOrNull() ?: false
+
+    fun setArtistFollowSeeded(artistId: Long, seeded: Boolean) {
+        props.setProperty("artist_follow_seeded_$artistId", seeded.toString())
+        persist()
+    }
+
+    fun clearArtistFollowSeeded(artistId: Long) {
+        props.remove("artist_follow_seeded_$artistId")
+        persist()
+    }
 }

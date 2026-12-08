@@ -2,22 +2,16 @@ package com.tokimusic.desktop.ui.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,7 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -34,80 +27,121 @@ import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.tokimusic.desktop.AppState
-import com.tokimusic.desktop.Page
+import com.tokimusic.desktop.data.api.ApiException
+import com.tokimusic.desktop.data.api.QrLoginPolicy
+import com.tokimusic.desktop.data.api.apiErrorText
+import com.tokimusic.desktop.ui.components.TokiDialog
+import com.tokimusic.desktop.ui.components.TokiText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * QR login (same flow as Android): qrKey -> the login URL the QR encodes -> poll
- * qrCheck. Codes: 800 expired, 801 waiting for scan, 802 scanned/confirm on phone,
- * 803 success. The QR is rendered from the URL with ZXing, as on Android.
+ * 扫码登录弹窗（Android ui/settings/SettingsScreen.kt 的 LoginDialog
+ * 逐值移植，0141 节点 4 收尾——替代 0138 起的整页登录）：统一弹窗
+ * TokiDialog（QrCode2 图标、标题「扫码登录 NeteaseMusic」、单按钮
+ * 「关闭」）+ 200dp 二维码 + 状态文案。关闭弹窗即取消轮询，重开重新
+ * 开始。登录状态机照 Android AppViewModel.startQrLogin：二维码过期
+ * （800）自动换新 key、最多 3 轮，3 轮都过期才报错；轮询瞬时失败按
+ * QrLoginPolicy 容错（连续 5 次才判死）；成功（803）刷新会话并自动
+ * 关闭（Android 的「登录成功」Toast 桌面以关弹窗 + 我的页即时刷新
+ * 替代，见 0141 差异清单）。二维码图：Android 是服务端 base64 图，
+ * 桌面 qrCreate 返回登录 URL、由 ZXing 自绘（既有链路不变）。
  */
 @Composable
-fun LoginScreen(state: AppState) {
+fun LoginDialog(state: AppState, onDismiss: () -> Unit) {
     var loginUrl by remember { mutableStateOf<String?>(null) }
-    var status by remember { mutableStateOf("正在生成二维码…") }
+    var qrCode by remember { mutableStateOf<Int?>(null) }
+    var qrError by remember { mutableStateOf<String?>(null) }
     var generation by remember { mutableStateOf(0) }
 
     LaunchedEffect(generation) {
-        status = "正在生成二维码…"
         loginUrl = null
-        val key = withContext(Dispatchers.IO) {
-            runCatching { state.client.qrKey() }.getOrNull()
-        }
-        if (key == null) {
-            status = "二维码生成失败：连不上网易云，请检查网络后重试"
-            return@LaunchedEffect
-        }
-        loginUrl = withContext(Dispatchers.IO) { state.client.qrCreate(key) }
-        status = "请使用网易云音乐 App 扫码登录"
-        while (true) {
-            delay(2500)
-            val check = withContext(Dispatchers.IO) {
-                runCatching { state.client.qrCheck(key) }.getOrNull()
-            } ?: continue
-            when (check.code) {
-                800 -> {
-                    status = "二维码已过期，正在重新生成…"
-                    generation++
-                    return@LaunchedEffect
+        qrCode = null
+        qrError = null
+        try {
+            withContext(Dispatchers.IO) {
+                // A QR code lives ~5 minutes; on expiry (800) fetch a
+                // fresh key instead of leaving the dialog stuck.
+                var attempts = 0
+                var expiredOut = false
+                while (attempts < 3) {
+                    attempts++
+                    expiredOut = false
+                    val key = state.client.qrKey()
+                    loginUrl = state.client.qrCreate(key)
+                    var consecutiveFailures = 0
+                    while (true) {
+                        val check = try {
+                            state.client.qrCheck(key)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (!QrLoginPolicy.isTransientPollFailure(e)) throw e
+                            consecutiveFailures++
+                            if (!QrLoginPolicy.shouldContinuePolling(consecutiveFailures)) throw e
+                            delay(2000)
+                            continue
+                        }
+                        consecutiveFailures = 0
+                        qrCode = check.code
+                        if (check.code == 803) {
+                            state.onLoggedIn()
+                            onDismiss()
+                            return@withContext
+                        }
+                        if (check.code == 800) {
+                            expiredOut = true
+                            break
+                        }
+                        delay(2000)
+                    }
                 }
-                801 -> status = "请使用网易云音乐 App 扫码登录"
-                802 -> status = "已扫码，请在手机上确认登录"
-                803 -> {
-                    status = "登录成功"
-                    state.onLoggedIn()
-                    return@LaunchedEffect
-                }
+                if (expiredOut) qrError = "二维码已过期，请重新生成"
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            qrError = if (e is ApiException) apiErrorText(e) else "二维码生成失败，请检查网络后重试"
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(TokiSpacePadding)) {
-        IconButton(onClick = { state.page = Page.Mine }) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-        }
-        Column(
-            Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Box(
-                Modifier.size(264.dp).clip(RoundedCornerShape(16.dp)).background(Color.White),
-                contentAlignment = Alignment.Center,
-            ) {
-                loginUrl?.let { QrCodeImage(it, Modifier.size(232.dp)) }
+    TokiDialog(
+        icon = Icons.Rounded.QrCode2,
+        title = "扫码登录 NeteaseMusic",
+        onDismiss = onDismiss,
+        dismissText = "关闭",
+    ) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            val url = loginUrl
+            if (url != null) {
+                Box(Modifier.size(200.dp).background(Color.White), contentAlignment = Alignment.Center) {
+                    QrCodeImage(url, Modifier.size(200.dp))
+                }
+            } else {
+                TokiText("正在生成二维码…")
             }
-            Spacer(Modifier.height(24.dp))
-            Text(status, style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = { generation++ }) { Text("重新生成") }
+            if (qrError != null) {
+                TokiText(qrError!!, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                FilledTonalButton(onClick = { generation++ }, Modifier.height(56.dp).padding(top = 12.dp)) {
+                    TokiText("重新生成")
+                }
+            } else {
+                TokiText(
+                    when (qrCode) {
+                        801 -> "等待扫码"
+                        802 -> "已扫码，请在手机上确认"
+                        803 -> "登录成功"
+                        800 -> "二维码已过期，正在重新生成…"
+                        else -> "使用 NeteaseMusic App 扫码"
+                    },
+                    Modifier.padding(top = 12.dp),
+                )
+            }
         }
     }
 }
-
-private val TokiSpacePadding = 24.dp
 
 @Composable
 private fun QrCodeImage(content: String, modifier: Modifier) {

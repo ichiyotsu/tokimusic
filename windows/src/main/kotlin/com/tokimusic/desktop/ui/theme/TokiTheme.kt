@@ -7,21 +7,24 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
- * TokiUI token port for TokiMusic (TokiUI for Music spec). Every value is copied from the
- * Android implementation, which is the single source of truth:
- * - Colours: android ui/theme/TokiMusicColors.kt (fixed palette, dark default + paired light).
- * - Shapes: TokiUI shape ladder 4 / 8 / 12 / 16 / 28 (identical to MD3 defaults, per spec).
- * - Type: TokiUI for Music policy is Bold everywhere (user decision 2026-11-21 on Android).
- * - Space tokens: xs 4 / sm 8 / md 12 / lg 16 / xl 24 / xxl 32; page margin 24dp.
+ * Theme ported from Android ui/theme/Theme.kt + TokiMusicColors.kt (0141 port):
+ * - Colour schemes: the Android fixed palette, role for role (verified against
+ *   TokiMusicColors.kt in the 0141 audit).
+ * - Typography: the M3 default type scale with EVERY style set to
+ *   fontFamily = ChromeFamily and fontWeight = Bold (Android
+ *   Typography.withTokiType) — App code renders text through TokiText, which
+ *   re-routes by content; the theme family only serves Material3-internal text.
+ * - Shapes: the TokiUI ladder 4 / 8 / 12 / 16 / 28.
+ * - Space tokens: xs 4 / sm 8 / md 12 / lg 16 / xl 24 / xxl 32.
  */
 
 val TokiBlack = Color(0xFF000000)
@@ -40,6 +43,17 @@ val TokiCardLight = Color(0xFFF2F2F4)
 val TokiSurfaceHighLight = Color(0xFFE9E9ED)
 val TokiPillLight = Color(0xFFD9D6E2)
 val TokiSecondaryLight = Color(0xFF6E6E73)
+
+/** Android LocalDarkTheme: true when the dark scheme is active. */
+val LocalDarkTheme = staticCompositionLocalOf { false }
+
+/** Android tokiPillColor(): the selected nav-item pill. */
+@Composable
+fun tokiPillColor(): Color = if (LocalDarkTheme.current) TokiPill else TokiPillLight
+
+/** Android tokiPageColor(): solid page colour (black / white). */
+@Composable
+fun tokiPageColor(): Color = if (LocalDarkTheme.current) TokiBlack else Color.White
 
 fun tokiDarkColorScheme() = darkColorScheme(
     primary = TokiPlayKey, onPrimary = TokiPlayKeyIcon,
@@ -85,7 +99,7 @@ fun tokiLightColorScheme() = lightColorScheme(
     surfaceTint = TokiPlayKey,
 )
 
-/** TokiUI shape ladder (spec: identical to MD3 defaults). */
+/** TokiUI shape ladder (identical to MD3 defaults, per spec). */
 val TokiShapes = Shapes(
     extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
     small = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
@@ -94,60 +108,39 @@ val TokiShapes = Shapes(
     extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
 )
 
-/** TokiUI space tokens. */
+/** TokiUI space tokens (android/tokiui semantic tokens: space xs/sm/md/lg/xl/xxl). */
 object TokiSpace {
     val xs = 4.dp; val sm = 8.dp; val md = 12.dp; val lg = 16.dp; val xl = 24.dp; val xxl = 32.dp
-    val pageMargin = xl
-    val detailListMargin = lg
+
+    // Legacy aliases used by screens not yet ported in 0141 (deleted with
+    // each screen's port): the old desktop page margin was 24dp, the old
+    // detail list margin 16dp.
+    val pageMargin = 24.dp
+    val detailListMargin = 16.dp
 }
 
-/**
- * Bundled fonts, same files as Android res/font: Inter (Latin/digits), PingFang SC Bold
- * (Han), Noto Sans JP Bold, Noto Sans KR Bold, Fredoka SemiBold (page-name titles).
- * The family list order mirrors Android's ChromeFamily intent (Inter first, then the CJK
- * bold files); Skia performs per-glyph fallback across the list on Desktop.
- */
-object TokiFonts {
-    private fun load(resource: String, weight: FontWeight): Font =
-        // Compose Desktop loads TTFs straight from the classpath (fonts/ in resources).
-        androidx.compose.ui.text.platform.Font(resource, weight, FontStyle.Normal)
-
-    val bodyFamily: FontFamily by lazy {
-        FontFamily(
-            load("fonts/inter.ttf", FontWeight.Normal),
-            load("fonts/inter.ttf", FontWeight.Bold),
-            load("fonts/pingfang_bold.ttf", FontWeight.Bold),
-            load("fonts/pingfang_bold.ttf", FontWeight.Normal),
-            load("fonts/noto_sans_jp_bold.ttf", FontWeight.Bold),
-            load("fonts/noto_sans_kr.ttf", FontWeight.Bold),
-        )
-    }
-
-    /** Fredoka SemiBold: first-level page-name titles (Home / Library), as on Android (0133). */
-    val pageNameFamily: FontFamily by lazy {
-        FontFamily(load("fonts/fredoka_semibold.ttf", FontWeight.SemiBold))
-    }
-}
-
-private fun boldTypography(family: FontFamily): Typography {
+/** Android Typography.withTokiType: default scale, ChromeFamily + Bold on every style. */
+private fun tokiTypography(): Typography {
     val base = Typography()
-    fun style(s: androidx.compose.ui.text.TextStyle) = s.copy(fontFamily = family, fontWeight = FontWeight.Bold)
+    fun TextStyle.bold() = copy(fontFamily = ChromeFamily, fontWeight = FontWeight.Bold)
     return Typography(
-        displayLarge = style(base.displayLarge), displayMedium = style(base.displayMedium), displaySmall = style(base.displaySmall),
-        headlineLarge = style(base.headlineLarge), headlineMedium = style(base.headlineMedium), headlineSmall = style(base.headlineSmall),
-        titleLarge = style(base.titleLarge), titleMedium = style(base.titleMedium), titleSmall = style(base.titleSmall),
-        bodyLarge = style(base.bodyLarge), bodyMedium = style(base.bodyMedium), bodySmall = style(base.bodySmall),
-        labelLarge = style(base.labelLarge), labelMedium = style(base.labelMedium), labelSmall = style(base.labelSmall),
+        displayLarge = base.displayLarge.bold(), displayMedium = base.displayMedium.bold(), displaySmall = base.displaySmall.bold(),
+        headlineLarge = base.headlineLarge.bold(), headlineMedium = base.headlineMedium.bold(), headlineSmall = base.headlineSmall.bold(),
+        titleLarge = base.titleLarge.bold(), titleMedium = base.titleMedium.bold(), titleSmall = base.titleSmall.bold(),
+        bodyLarge = base.bodyLarge.bold(), bodyMedium = base.bodyMedium.bold(), bodySmall = base.bodySmall.bold(),
+        labelLarge = base.labelLarge.bold(), labelMedium = base.labelMedium.bold(), labelSmall = base.labelSmall.bold(),
     )
 }
 
 @Composable
 fun TokiMusicTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val typography = remember { boldTypography(TokiFonts.bodyFamily) }
-    MaterialTheme(
-        colorScheme = if (darkTheme) tokiDarkColorScheme() else tokiLightColorScheme(),
-        shapes = TokiShapes,
-        typography = typography,
-        content = content,
-    )
+    val typography = remember { tokiTypography() }
+    CompositionLocalProvider(LocalDarkTheme provides darkTheme) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) tokiDarkColorScheme() else tokiLightColorScheme(),
+            shapes = TokiShapes,
+            typography = typography,
+            content = content,
+        )
+    }
 }

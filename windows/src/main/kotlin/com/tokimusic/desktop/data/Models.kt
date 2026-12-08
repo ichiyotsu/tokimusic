@@ -63,6 +63,10 @@ data class UserProfile(
 
 data class RecordItem(val song: Song, val playCount: Int, val score: Int = 0)
 
+/** 单个来源的资料库统计（Android AppViewModel.SourceStats）：等级 +
+ *  听歌分钟数；minutes 为 null 表示该源没有时长数据，显示 "—"。 */
+data class SourceStats(val level: Int, val minutes: Long?)
+
 enum class PlaylistGroup { Liked, Created, Subscribed }
 
 object PlaylistGrouping {

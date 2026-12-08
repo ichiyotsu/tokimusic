@@ -1,221 +1,700 @@
 package com.tokimusic.desktop.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tokimusic.desktop.AppState
+import com.tokimusic.desktop.LibrarySection
+import com.tokimusic.desktop.LibraryStatsSource
 import com.tokimusic.desktop.Page
-import com.tokimusic.desktop.data.PlaylistGroup
+import com.tokimusic.desktop.PlaylistOrigin
+import com.tokimusic.desktop.data.Album
 import com.tokimusic.desktop.data.PlaylistGrouping
-import com.tokimusic.desktop.ui.components.CoverImage
-import com.tokimusic.desktop.ui.components.PlaylistCard
+import com.tokimusic.desktop.data.RecordItem
+import com.tokimusic.desktop.data.Song
+import com.tokimusic.desktop.ui.components.AsyncCover
+import com.tokimusic.desktop.ui.components.Avatar
 import com.tokimusic.desktop.ui.components.SectionTitle
 import com.tokimusic.desktop.ui.components.SongRow
+import com.tokimusic.desktop.ui.components.TokiCardRow
+import com.tokimusic.desktop.ui.components.TokiText
+import com.tokimusic.desktop.ui.components.formatHours
 import com.tokimusic.desktop.ui.layout.LayoutMath
-import com.tokimusic.desktop.ui.theme.TokiFonts
-import com.tokimusic.desktop.ui.theme.TokiSpace
-
-private enum class LibraryEntry { Playlists, Daily, Recent, Ranking }
+import com.tokimusic.desktop.ui.theme.fontFamilyForText
+import com.tokimusic.desktop.ui.theme.tokiPageColor
 
 /**
- * Library (Android 0132 item 10 + 0136 item 8): on Pad/Wide the page itself is 4:6 —
- * left the level summary and the entries, right the opened entry's content (entries
- * open IN the right pane; the left column never moves). The playlists view is a cover
- * grid by the 128..200 rule; 听歌排行 is a fixed 2-column row layout. Compact windows
- * stack the entries over the content (the phone form navigates instead; on desktop the
- * same column simply scrolls).
+ * 资料库页（Android ui/library/LibraryScreen.kt 逐值移植，0141 节点 3）。
+ *
+ * Pad 主从（0136 第 8 条）：左栏（4）恒为等级块 + 六入口（不随分区
+ * 动），右区（6）随分区切换——无分区 = 最近添加 + 听歌排行；有分区
+ * = 分区内容直接在右区打开；本地是独立组合、同样进右区。点左栏另一
+ * 入口即换右区内容；返回（壳标题栏）关分区后右区回到最近添加 +
+ * 听歌排行。Compact = Android 手机三分支：本地整页 / 分区整页 /
+ * 一级页单列（sideItems + 最近添加与排行）。
+ *
+ * 桌面数据差异（0141 NOTES 缺口清单）：单网易云源（QQ/YT 分支不可
+ * 达）；最近播放只读本机 PlayEventLog；歌手关注天数无本地记录恒不
+ * 显示；专辑详情页未移植（行只展示不点开）；本地分区无导入实现。
  */
 @Composable
-fun LibraryScreen(state: AppState) {
-    var entry by remember { mutableStateOf(LibraryEntry.Playlists) }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val pad = LayoutMath.isPadLayout(maxWidth.value)
-        if (pad) {
-            val widths = LayoutMath.paneWidths(maxWidth.value - 48f, 24f, 4f, 6f)
-            Row(
-                Modifier.fillMaxSize().padding(horizontal = TokiSpace.pageMargin),
-                horizontalArrangement = Arrangement.spacedBy(TokiSpace.xl),
-            ) {
-                LibraryLeftColumn(state, entry, Modifier.width(widths[0].dp).fillMaxHeight()) { entry = it }
-                Box(Modifier.width(widths[1].dp).fillMaxHeight()) {
-                    LibraryEntryContent(state, entry, widths[1])
-                }
-            }
-        } else {
-            LazyColumn(Modifier.fillMaxSize().padding(horizontal = TokiSpace.pageMargin)) {
-                item {
-                    Spacer(Modifier.height(TokiSpace.xl))
-                    LibraryHeader(state)
-                }
-                item { LibraryEntries(state, entry) { entry = it } }
-                item {
-                    Spacer(Modifier.height(TokiSpace.lg))
-                    LibraryEntryContent(state, entry, maxWidth.value - 48f)
-                }
-                item { Spacer(Modifier.height(120.dp)) }
+fun LibraryScreen(
+    state: AppState,
+    topPadding: Dp,
+    bottomPadding: Dp,
+    pad: Boolean,
+    onSectionTitle: (String) -> Unit = {},
+) {
+    val section = state.librarySection
+    LaunchedEffect(section) { state.ensureLibrarySection(section) }
+    // 分区标题追踪（Android 0120 第 4 项，与主页同款机制）：「最近
+    // 添加」/「听歌排行」的页内标题上沿越过顶栏下沿即接管悬浮标题。
+    val density = LocalDensity.current
+    var recentTitleY by remember { mutableStateOf(Float.MAX_VALUE) }
+    var recordTitleY by remember { mutableStateOf(Float.MAX_VALUE) }
+    val topBarBottomPx = with(density) { topPadding.toPx() }
+    val activeLibraryTitle by remember {
+        derivedStateOf {
+            when {
+                recordTitleY <= topBarBottomPx -> "听歌排行"
+                recentTitleY <= topBarBottomPx -> "最近添加"
+                else -> "Library"
             }
         }
     }
-}
+    LaunchedEffect(activeLibraryTitle) { onSectionTitle(activeLibraryTitle) }
 
-@Composable
-private fun LibraryHeader(state: AppState) {
-    Text(
-        "Library",
-        style = MaterialTheme.typography.headlineLarge.copy(fontFamily = TokiFonts.pageNameFamily),
-    )
-    Spacer(Modifier.height(TokiSpace.sm))
-    val level = state.profile?.level ?: 0
-    Text(
-        if (state.demoMode) "演示数据" else "音乐等级 Lv.$level · 累计听歌 ${state.profile?.listenSongs ?: 0} 首",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.secondary,
-    )
-}
-
-@Composable
-private fun LibraryEntries(state: AppState, selected: LibraryEntry, onSelect: (LibraryEntry) -> Unit) {
-    val entries = listOf(
-        LibraryEntry.Playlists to "我的歌单",
-        LibraryEntry.Daily to "每日推荐",
-        LibraryEntry.Recent to "最近播放",
-        LibraryEntry.Ranking to "听歌排行",
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(TokiSpace.sm)) {
-        entries.forEach { (e, label) ->
-            Row(
-                Modifier.fillMaxWidth().clickable { onSelect(e) }.padding(vertical = 14.dp, horizontal = 4.dp),
+    Box(Modifier.fillMaxSize()) {
+        if (pad) {
+            Row(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    Modifier.weight(4f).fillMaxHeight(),
+                    contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    librarySideItems(state) { state.librarySection = it }
+                }
+                Box(Modifier.weight(6f).fillMaxHeight()) {
+                    when {
+                        section == null -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val contentWidth = maxWidth.value - 48f
+                            LazyColumn(
+                                Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                libraryRecentAndRankingItems(
+                                    state, contentWidth, rankingColumns = 2,
+                                    onRecentTitleY = { recentTitleY = it },
+                                    onRecordTitleY = { recordTitleY = it },
+                                )
+                            }
+                        }
+                        section == LibrarySection.Local -> LocalLibraryContent(state, topPadding, bottomPadding)
+                        else -> LazyColumn(
+                            Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            librarySectionItems(state, section)
+                        }
+                    }
+                }
+            }
+        } else if (section == LibrarySection.Local) {
+            LocalLibraryContent(state, topPadding, bottomPadding)
+        } else if (section != null) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (e == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                librarySectionItems(state, section)
+            }
+        } else {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val contentWidth = maxWidth.value - 48f
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    librarySideItems(state) { state.librarySection = it }
+                    libraryRecentAndRankingItems(
+                        state, contentWidth, rankingColumns = 1,
+                        onRecentTitleY = { recentTitleY = it },
+                        onRecordTitleY = { recordTitleY = it },
+                    )
+                }
+            }
+        }
+        // 上下边缘 32dp 淡出（与主页、歌单详情同款）。
+        Box(
+            Modifier.fillMaxWidth().height(32.dp).align(Alignment.TopCenter).background(
+                Brush.verticalGradient(listOf(tokiPageColor(), Color.Transparent)),
+            ),
+        )
+        Box(
+            Modifier.fillMaxWidth().height(32.dp).align(Alignment.BottomCenter).background(
+                Brush.verticalGradient(listOf(Color.Transparent, tokiPageColor())),
+            ),
+        )
+    }
+}
+
+/**
+ * 资料库一级页左栏内容（Android librarySideItems 逐字移植）：等级块
+ * （StatsPair）+ 六个分区入口。手机单列、Pad 左栏（4）、歌单详情主栏
+ * （LibraryMasterPane）三处共用同一份实现。
+ *
+ * 桌面单源口径：effectiveStats 只可能是 NETEASE（源开）或 LOCAL
+ * （源关）；BOTH/QQ 分支不可达。NETEASE 行的听歌时长点按在 Android
+ * 进收听报告页、LOCAL 行的听歌时长进听歌统计页——两页均未移植，
+ * onMinutesClick 传 null（StatCard 无点按态，不造假入口，见 NOTES）；
+ * LOCAL 行的等级点按进等级详情页（已移植）。
+ */
+internal fun LazyListScope.librarySideItems(
+    state: AppState,
+    onOpenSection: (LibrarySection) -> Unit,
+) {
+    val loggedIn = state.profile != null
+    val anyLoggedIn = loggedIn
+    val localMode = !state.neteaseEnabled
+    val effectiveStats = state.effectiveStatsSource()
+    val likedCount = if (loggedIn) state.likedSongIds.size else 0
+    val playlistCount = if (loggedIn) state.myPlaylists.size else 0
+    val statsVisible = when (effectiveStats) {
+        LibraryStatsSource.NETEASE -> loggedIn
+        LibraryStatsSource.QQ -> false
+        LibraryStatsSource.BOTH -> loggedIn
+        LibraryStatsSource.LOCAL -> true
+    }
+    if (statsVisible) {
+        item {
+            when (effectiveStats) {
+                LibraryStatsSource.NETEASE -> StatsPair(
+                    level = state.neteaseLevel?.let { "Lv.$it" } ?: "—",
+                    minutes = if (loggedIn) formatHours(state.estimatedListeningMinutes) else "—",
+                    onMinutesClick = null,
+                    // 0136 第 4 条：估算徽章（网易云无权威总时长字段）。
+                    minutesBadge = "估算",
+                )
+                else -> StatsPair(
+                    level = "Lv.${state.localStats.level}",
+                    minutes = state.localStats.minutes?.let { formatHours(it) } ?: "—",
+                    onMinutesClick = null,
+                    onLevelClick = { state.page = Page.LevelDetail },
+                    levelBadge = "beta",
+                    // Android 是 ic_local_music  drawable；桌面未打包该
+                    // 资源，用同语义的 Material 音符图标占位（视觉替换，
+                    // 见 NOTES 平台差异）。
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    },
                 )
             }
         }
     }
+    item {
+        Spacer(Modifier.height(8.dp))
+        TokiCardRow(
+            Icons.Rounded.Star, "收藏",
+            if (anyLoggedIn) "$likedCount 首" else "登录后查看",
+        ) { if (anyLoggedIn || localMode) onOpenSection(LibrarySection.Liked) else state.openMine() }
+    }
+    item {
+        TokiCardRow(
+            Icons.Rounded.QueueMusic, "歌单",
+            if (anyLoggedIn) "$playlistCount 个歌单" else "登录后查看",
+        ) { if (anyLoggedIn || localMode) onOpenSection(LibrarySection.Playlists) else state.openMine() }
+    }
+    item {
+        TokiCardRow(
+            Icons.Rounded.Mic, "歌手",
+            if (anyLoggedIn) "我关注的歌手" else "登录后查看",
+        ) { if (anyLoggedIn || localMode) onOpenSection(LibrarySection.Artists) else state.openMine() }
+    }
+    item {
+        TokiCardRow(
+            Icons.Rounded.Album, "专辑",
+            if (anyLoggedIn) "我收藏的专辑" else "登录后查看",
+        ) { if (anyLoggedIn || localMode) onOpenSection(LibrarySection.Albums) else state.openMine() }
+    }
+    item {
+        // 最近播放来自本机 PlayEventLog（全源），与登录无关——副文案
+        // 恒显本地条数，点开也不再要求登录（Android 0124 第 22 项）。
+        TokiCardRow(
+            Icons.Rounded.MusicNote, "歌曲",
+            "${state.recentSongs.size} 首最近播放",
+        ) { if (anyLoggedIn || localMode || state.recentSongs.isNotEmpty()) onOpenSection(LibrarySection.Songs) else state.openMine() }
+    }
+    item {
+        if (localMode) Spacer(Modifier.height(8.dp))
+        TokiCardRow(
+            Icons.Rounded.FolderOpen, "本地",
+            "读取 NeteaseMusic / QQMusic 与 Device 的本地文件",
+        ) { onOpenSection(LibrarySection.Local) }
+    }
 }
 
-@Composable
-private fun LibraryLeftColumn(
+/**
+ * 资料库一级页右栏内容（Android libraryRecentAndRankingItems 逐字
+ * 移植）：「最近添加」歌单封面格 + 「听歌排行」。封面格走 GridCellMath
+ * 钳制（COVER 128–200）；排行 Pad 右区 2 列（行格钳制上限 ROW_MAX），
+ * 手机 1 列整幅。未登录时整块不出现（Android 口径）。
+ */
+internal fun LazyListScope.libraryRecentAndRankingItems(
     state: AppState,
-    selected: LibraryEntry,
-    modifier: Modifier,
-    onSelect: (LibraryEntry) -> Unit,
+    contentWidthDp: Float,
+    rankingColumns: Int,
+    onRecentTitleY: (Float) -> Unit,
+    onRecordTitleY: (Float) -> Unit,
 ) {
-    LazyColumn(modifier) {
-        item {
-            Spacer(Modifier.height(TokiSpace.xl))
-            LibraryHeader(state)
-            Spacer(Modifier.height(TokiSpace.lg))
+    if (state.profile == null) return
+    val myPlaylists = state.myPlaylists
+    val record = state.record
+    item {
+        Box(
+            Modifier.onGloballyPositioned { onRecentTitleY(it.positionInRoot().y) },
+        ) { SectionTitle("最近添加") }
+    }
+    val coverColumns = LayoutMath.gridColumnsFor(contentWidthDp, LayoutMath.COVER_MIN_DP)
+    val coverCellDp = LayoutMath.gridCellWidthDp(contentWidthDp, LayoutMath.COVER_MIN_DP, LayoutMath.COVER_MAX_DP)
+    items(myPlaylists.chunked(coverColumns)) { pair ->
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            pair.forEach { playlist ->
+                Column(
+                    Modifier.width(coverCellDp.dp).clickable {
+                        // 最近添加开歌单走 LibraryRecent 来源（1:4:5）。
+                        state.page = Page.PlaylistDetail(playlist.id, PlaylistOrigin.LibraryRecent)
+                    },
+                ) {
+                    Box(Modifier.width(coverCellDp.dp).aspectRatio(1f)) {
+                        AsyncCover(
+                            playlist.coverUrl,
+                            Modifier.matchParentSize().clip(RoundedCornerShape(20.dp)),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    TokiText(
+                        playlist.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = fontFamilyForText(playlist.name),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
-        item { LibraryEntries(state, selected, onSelect) }
+    }
+    item {
+        Box(
+            Modifier.onGloballyPositioned { onRecordTitleY(it.positionInRoot().y) },
+        ) { SectionTitle("听歌排行") }
+    }
+    // 排行右侧显示播放次数（RecordItem.playCount），不显示时长。
+    val top = record.take(10)
+    if (rankingColumns <= 1) {
+        itemsIndexed(top) { i, r ->
+            LibraryRankingRow(state, r, i, top, horizontalPadding = 24.dp)
+        }
+    } else {
+        val cellDp = LayoutMath.fixedColumnsCellWidthDp(contentWidthDp, rankingColumns, LayoutMath.ROW_MAX_DP)
+        itemsIndexed(top.chunked(rankingColumns)) { rowIndex, pair ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                pair.forEachIndexed { j, r ->
+                    Box(Modifier.width(cellDp.dp)) {
+                        LibraryRankingRow(state, r, rowIndex * rankingColumns + j, top, horizontalPadding = 0.dp)
+                    }
+                }
+            }
+        }
     }
 }
 
+/** 听歌排行单行（手机整幅与 Pad 2 列共用；2 列时行内横向边距归 0）。 */
 @Composable
-private fun LibraryEntryContent(state: AppState, entry: LibraryEntry, contentWidth: Float) {
-    when (entry) {
-        LibraryEntry.Playlists -> {
+private fun LibraryRankingRow(
+    state: AppState,
+    r: RecordItem,
+    index: Int,
+    top: List<RecordItem>,
+    horizontalPadding: Dp,
+) {
+    SongRow(
+        r.song, index,
+        trailingText = "${r.playCount} 次",
+        onOpenArtist = { state.openArtist(it) },
+        onLongPress = { state.openSongActions(it) },
+        horizontalPadding = horizontalPadding,
+    ) {
+        val playable = top.map { it.song }
+        val idx = playable.indexOf(r.song)
+        if (idx >= 0) state.playSongs(playable, idx, null, "听歌排行")
+    }
+}
+
+/**
+ * 资料库分区内容（Android librarySectionItems 逐字移植）：五个分区
+ * （本地是独立组合、不在此列）一份两用——手机整页分区列表与 Pad
+ * 右区（6）分区列表共用。桌面差异：无源置灰（blockedLabel）；行长按
+ * 开歌曲操作面板（0141 节点 4 已接，与 Android 同落点），行点按播放
+ * 的过滤集即全量列表。
+ */
+internal fun LazyListScope.librarySectionItems(
+    state: AppState,
+    section: LibrarySection?,
+) {
+    val onOpenArtist: (Long) -> Unit = { state.openArtist(it) }
+    when (section) {
+        LibrarySection.Liked -> {
+            val likedSongs = state.likedSongs
+            if (likedSongs.isEmpty()) {
+                item { LibraryEmptyText("还没有喜欢的歌曲，在播放器里点星标收藏") }
+            } else {
+                itemsIndexed(likedSongs) { i, song ->
+                    SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = { state.openSongActions(it) }) {
+                        val idx = likedSongs.indexOf(song)
+                        if (idx >= 0) state.playSongs(likedSongs, idx, null, "收藏")
+                    }
+                }
+            }
+        }
+        LibrarySection.Playlists -> {
             val groups = PlaylistGrouping.group(state.myPlaylists, state.profile?.uid ?: 0)
-            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(TokiSpace.lg)) {
-                item { Spacer(Modifier.height(TokiSpace.xl)) }
-                groups.forEach { (group, lists) ->
-                    if (lists.isEmpty()) return@forEach
-                    item { SectionTitle(PlaylistGrouping.title(group)) }
+            if (groups.all { it.value.isEmpty() }) {
+                item { LibraryEmptyText("还没有歌单") }
+            } else {
+                groups.forEach { (group, list) ->
+                    if (list.isEmpty()) return@forEach
                     item {
-                        val cols = LayoutMath.coverColumns(contentWidth)
-                        val cell = LayoutMath.coverCellWidth(contentWidth, cols)
-                        Column(verticalArrangement = Arrangement.spacedBy(TokiSpace.lg)) {
-                            lists.chunked(cols).forEach { rowItems ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(TokiSpace.lg)) {
-                                    rowItems.forEach { playlist ->
-                                        PlaylistCard(playlist, cell.dp) {
-                                            state.page = Page.PlaylistDetail(playlist.id, fromHome = false)
-                                        }
-                                    }
-                                }
+                        TokiText(
+                            PlaylistGrouping.title(group),
+                            Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                    items(list) { playlist ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .clickable { state.page = Page.PlaylistDetail(playlist.id, PlaylistOrigin.Library) }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(56.dp)) {
+                                AsyncCover(
+                                    playlist.coverUrl,
+                                    Modifier.matchParentSize().clip(RoundedCornerShape(16.dp)),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                TokiText(
+                                    playlist.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontFamily = fontFamilyForText(playlist.name),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                TokiText(
+                                    "${playlist.trackCount} 首 · ${playlist.creatorName}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
                 }
-                item { Spacer(Modifier.height(120.dp)) }
             }
         }
-        LibraryEntry.Daily -> SongEntryList(state, state.dailySongs, "每日推荐", contentWidth)
-        LibraryEntry.Recent -> SongEntryList(state, state.recentSongs, "最近播放", contentWidth)
-        LibraryEntry.Ranking -> {
-            // 听歌排行: fixed 2 columns, cells by the fixed-column rule (max clamp only).
-            val cell = LayoutMath.fixedColumnsCellWidth(contentWidth, 2)
-            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(TokiSpace.sm)) {
-                item {
-                    Spacer(Modifier.height(TokiSpace.xl))
-                    SectionTitle("听歌排行", trailing = if (state.demoMode) "演示数据" else "本地与网易云合并")
-                }
-                items(state.recentSongs.chunked(2)) { rowSongs ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(TokiSpace.lg)) {
-                        rowSongs.forEach { song ->
-                            Box(Modifier.width(cell.dp)) {
-                                SongRow(song, playing = state.engine.current?.id == song.id) {
-                                    state.playSongs(state.recentSongs, state.recentSongs.indexOf(song))
-                                }
+        LibrarySection.Artists -> {
+            val artists = state.artists
+            if (artists.isEmpty()) {
+                item { LibraryEmptyText("还没有关注的歌手") }
+            } else {
+                items(artists) { artist ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable { state.openArtist(artist.id) }
+                            .padding(horizontal = 24.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Avatar(artist.picUrl, 48)
+                        Column(Modifier.weight(1f)) {
+                            TokiText(
+                                artist.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontFamily = fontFamilyForText(artist.name),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            // 关注天数（Android followDaysLabel 逐值）：只对
+                            // 有本地关注记录且非补记（seeded）的歌手显示
+                            // 「ID {id} · 已关注 X 天」；补记批次的关注时刻
+                            // 不是真实时刻，不显天数（0136 第 4 条口径，
+                            // 0141 节点 4 接真记录后结清原差异 #24）。
+                            val followMs = state.artistFollowTimeMs(artist.id)
+                            val daysLabel = if (followMs > 0L && !state.artistFollowSeeded(artist.id)) {
+                                "已关注 ${followDays(followMs, System.currentTimeMillis())} 天"
+                            } else {
+                                null
                             }
+                            TokiText(
+                                if (daysLabel != null) "ID ${artist.id} · $daysLabel" else "ID ${artist.id}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                    }
-                }
-                item { Spacer(Modifier.height(120.dp)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SongEntryList(state: AppState, songs: List<com.tokimusic.desktop.data.Song>, title: String, contentWidth: Float) {
-    val cols = LayoutMath.rowColumns(contentWidth)
-    val cell = LayoutMath.rowCellWidth(contentWidth, cols)
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(TokiSpace.sm)) {
-        item {
-            Spacer(Modifier.height(TokiSpace.xl))
-            SectionTitle(title)
-        }
-        items(songs.chunked(cols)) { rowSongs ->
-            Row(horizontalArrangement = Arrangement.spacedBy(TokiSpace.lg)) {
-                rowSongs.forEach { song ->
-                    Box(Modifier.width(cell.dp)) {
-                        SongRow(song, playing = state.engine.current?.id == song.id) {
-                            state.playSongs(songs, songs.indexOf(song))
-                        }
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
         }
-        item { Spacer(Modifier.height(120.dp)) }
+        LibrarySection.Albums -> {
+            val albums = state.albums
+            if (albums.isEmpty()) {
+                item { LibraryEmptyText("还没有收藏的专辑") }
+            } else {
+                items(albums) { album -> AlbumRow(state, album) }
+            }
+        }
+        LibrarySection.Songs -> {
+            val recent = state.recentSongs
+            if (recent.isEmpty()) {
+                item { LibraryEmptyText("还没有播放过歌曲") }
+            } else {
+                itemsIndexed(recent) { i, song ->
+                    SongRow(song, i, onOpenArtist = onOpenArtist, onLongPress = { state.openSongActions(it) }) {
+                        val idx = recent.indexOf(song)
+                        if (idx >= 0) state.playSongs(recent, idx, null, "歌曲")
+                    }
+                }
+            }
+        }
+        else -> {}
     }
 }
 
-/** Small avatar used by the Mine page header (kept here to avoid a second components file). */
+/** 分区空态文案（Android 各分区同款：h24/v16、bodyMedium、变淡色）。 */
 @Composable
-fun AvatarImage(url: String, size: androidx.compose.ui.unit.Dp) {
-    CoverImage(url, size, size / 2)
+private fun LibraryEmptyText(text: String) {
+    TokiText(
+        text,
+        Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun AlbumRow(state: AppState, album: Album) {
+    // 专辑详情页已随 0141 节点 4 落地（AlbumDetailScreen）：行可点进入。
+    Row(
+        Modifier.fillMaxWidth().clickable { state.openAlbum(album.id) }
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AsyncCover(
+            album.coverUrl,
+            Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)),
+            contentScale = ContentScale.Crop,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            TokiText(
+                album.name,
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = fontFamilyForText(album.name),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val subtitle = listOf(
+                album.artistText,
+                if (album.trackCount > 0) "${album.trackCount} 首" else "",
+            ).filter { it.isNotBlank() }.joinToString(" · ")
+            TokiText(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = fontFamilyForText(subtitle),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * 本地分区（Android LocalLibraryPage 的桌面现状）：Android 是三桶
+ * 扫描 / 解密导入页，桌面尚无本地扫描与导入实现（无本地曲库数据
+ * 层）——分区内如实呈现空态，不造导入按钮与假数据（见 NOTES）。
+ */
+@Composable
+private fun LocalLibraryContent(state: AppState, topPadding: Dp, bottomPadding: Dp) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item { LibraryEmptyText("读取 NeteaseMusic / QQMusic 与 Device 的本地文件") }
+        item { LibraryEmptyText("本地导入尚未移植到桌面端，本地歌曲为空。") }
+    }
+}
+
+/**
+ * 歌单详情三栏主栏（Android LibraryMasterPane 逐字移植）：从资料库
+ * 进入歌单详情时，2 号栏只放音乐等级块 + 六个分区入口（与资料库
+ * Pad 左栏同一份 librarySideItems），不放歌单与听歌排行。点入口
+ * 回调 onOpenSection（外层据此退出详情、打开对应分区）。
+ * 自身 LazyColumn：contentPadding top 8 / bottom 24（外层再给
+ * top = 壳 topPadding 的 modifier）。
+ */
+@Composable
+fun LibraryMasterPane(
+    state: AppState,
+    modifier: Modifier = Modifier,
+    onOpenSection: (LibrarySection) -> Unit,
+) {
+    LazyColumn(
+        modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        librarySideItems(state, onOpenSection)
+    }
+}
+
+/**
+ * 等级 + 听歌时长一对（Android StatsPair 逐字移植）：裸露大字号数字
+ * + 下方副标题，无卡框；BOTH/LOCAL 模式下等级值前面带 28dp 源图标
+ * （leadingIcon 槽）。标签后的小徽章与悬浮标题栏 titleBadge 同款。
+ */
+@Composable
+private fun StatsPair(
+    level: String,
+    minutes: String,
+    onMinutesClick: (() -> Unit)? = null,
+    onLevelClick: (() -> Unit)? = null,
+    minutesBadge: String? = null,
+    levelBadge: String? = null,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier.fillMaxWidth().padding(24.dp),
+) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f)) {
+            StatCard(
+                "音乐等级", level, Modifier.fillMaxWidth(),
+                onClick = onLevelClick,
+                labelBadge = levelBadge,
+                leadingIcon = leadingIcon,
+            )
+        }
+        StatCard("听歌时长", minutes, Modifier.weight(1f), onClick = onMinutesClick, labelBadge = minutesBadge)
+    }
+}
+
+/** 无卡框的统计块：headlineLarge 大数字 + bodySmall 副标题（+ 可选徽章）。 */
+@Composable
+private fun StatCard(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    labelBadge: String? = null,
+    leadingIcon: (@Composable () -> Unit)? = null,
+) {
+    val click = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    Column(modifier.then(click)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (leadingIcon != null) leadingIcon()
+            TokiText(value, style = MaterialTheme.typography.headlineLarge)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TokiText(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            if (labelBadge != null) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    TokiText(
+                        labelBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
 }

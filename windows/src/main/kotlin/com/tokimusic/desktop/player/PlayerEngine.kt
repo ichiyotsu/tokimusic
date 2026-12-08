@@ -44,6 +44,15 @@ class PlayerEngine(
 
     val current: Song? get() = queue.getOrNull(index)
 
+    /**
+     * Natural-end advance decision (0141): when set, a backend reaching the
+     * end of the current song asks this provider which queue index to play
+     * next (null = stop). AppState wires it to the Android play-mode table
+     * (nextIndexForMode); unset, the engine keeps its original sequential
+     * advance. The decode backends are untouched either way.
+     */
+    @Volatile var nextIndexProvider: ((queueSize: Int, currentIndex: Int) -> Int?)? = null
+
     @Volatile private var stopRequested = false
     @Volatile private var paused = false
     @Volatile private var generation = 0
@@ -69,10 +78,28 @@ class PlayerEngine(
         )
     }
 
+    /** Bumped by [playQueue] only: the AppState playback tracker keys its
+     *  "same queue" judgement on this, so [insertNext] (which replaces the
+     *  list instance) does not look like a queue change / song switch. */
+    @Volatile var queueGeneration: Int = 0; private set
+
     fun playQueue(songs: List<Song>, startIndex: Int) {
         queue = songs
+        queueGeneration++
         if (songs.isEmpty()) return
         playAt(startIndex.coerceIn(songs.indices))
+    }
+
+    /**
+     * 「下一首播放」(Android PlayerController.playNext): insert [song]
+     * right after the current index without disturbing playback. An empty
+     * queue just takes the song (nothing starts playing), like Media3's
+     * addMediaItem on an idle controller.
+     */
+    fun insertNext(song: Song) {
+        val at = (index + 1).coerceIn(0, queue.size)
+        queue = queue.toMutableList().apply { add(at, song) }
+        onStateChanged()
     }
 
     fun playAt(i: Int) {
@@ -141,8 +168,17 @@ class PlayerEngine(
     private fun onBackendEnded() {
         playing = false
         onStateChanged()
-        // Advance like the Android sequential mode.
-        if (index + 1 < queue.size) playAt(index + 1)
+        // Advance per the wired play-mode decision (nextIndexProvider);
+        // without one, the original sequential advance. A provider result
+        // equal to the current index (RepeatOne) replays the song via
+        // playAt, which restarts it from the beginning.
+        val provider = nextIndexProvider
+        val next = if (provider != null) {
+            provider(queue.size, index)
+        } else {
+            (index + 1).takeIf { it < queue.size }
+        }
+        if (next != null) playAt(next)
     }
 
     private fun resolveAndPlay(song: Song, gen: Int, skipUntilMs: Long) {
