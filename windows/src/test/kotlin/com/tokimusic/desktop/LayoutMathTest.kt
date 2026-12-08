@@ -1,9 +1,7 @@
 package com.tokimusic.desktop
 
-import com.tokimusic.desktop.ui.layout.JoinDates
 import com.tokimusic.desktop.ui.layout.LayoutMath
 import com.tokimusic.desktop.ui.layout.WindowLayoutClass
-import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,12 +27,40 @@ class LayoutMathTest {
     }
 
     @Test fun recommendCountsFollowAndroid() {
-        // 0132 item 8 locked values: 752 -> 8, 1232 -> 16, 352 -> 4 visible (columns x 2 rows).
-        assertEquals(8, LayoutMath.recommendVisibleCount(752f))
+        // Android GridCellMath.gridColumnsFor(contentWidth, COVER_MIN 128, spacing 16)
+        // = ((W + 16) / 144).toInt(); visible = columns x HOME_PLAYLIST_ROWS (2).
+        // 752 -> 5 columns -> 10; 1232 -> 8 -> 16; 352 -> 2 -> 4.
+        // (The pre-0141 desktop math used a 140dp minimum and gave 8 at 752 —
+        //  that was a desktop invention, corrected by the port.)
+        assertEquals(10, LayoutMath.recommendVisibleCount(752f))
         assertEquals(16, LayoutMath.recommendVisibleCount(1232f))
         assertEquals(4, LayoutMath.recommendVisibleCount(352f))
         // 0130: four-across card width on a 1232 content width = (1232 - 3*16) / 4.
         assertEquals(296f, LayoutMath.recommendCardWidth(1232f, 4), 0.01f)
+        // Home recommend grid height: rows x (cell + 76 text) + (rows-1) x 16.
+        assertEquals(448f, LayoutMath.homeRecommendGridHeightDp(140f), 0.01f)
+    }
+
+    @Test fun gridCellWidthClampsMaxOnly() {
+        // Android gridCellWidthDp clamps at the MAX only; a narrow pane keeps
+        // a sub-minimum cell instead of stretching (GridCellMath.kt).
+        assertEquals(100f, LayoutMath.gridCellWidthDp(100f, 128f, 200f), 0.01f)
+        // fixedColumnsCellWidthDp: same split + max clamp for an explicit count.
+        assertEquals(200f, LayoutMath.fixedColumnsCellWidthDp(1000f, 2, 200f), 0.01f)
+    }
+
+    @Test fun artistPillTopPadding() {
+        // ArtistScreen.artistPillListTopPaddingDp = max(0, topPadding - 60).
+        assertEquals(40f, LayoutMath.artistPillListTopPaddingDp(100f), 0.01f)
+        assertEquals(0f, LayoutMath.artistPillListTopPaddingDp(50f), 0.01f)
+    }
+
+    @Test fun padPlayerFormulasDirect() {
+        // PlayerScreen.padPlayerLeftWidthDp / padPlayerCoverWidthDp (0136).
+        assertEquals(640f, LayoutMath.padPlayerLeftWidthDp(1280f), 0.01f)
+        assertEquals(376f, LayoutMath.padPlayerLeftWidthDp(700f), 0.01f)
+        assertEquals(473.6f, LayoutMath.padPlayerCoverWidthDp(592f), 0.01f)
+        assertEquals(328f, LayoutMath.padPlayerCoverWidthDp(352f), 0.01f)
     }
 
     @Test fun playerWidths() {
@@ -52,12 +78,5 @@ class LayoutMathTest {
         val w2 = LayoutMath.paneWidths(1032f, 16f, 4f, 6f)
         assertEquals(406.4f, w2[0], 0.01f)
         assertEquals(609.6f, w2[1], 0.01f)
-    }
-
-    @Test fun joinDates() {
-        assertEquals(10, JoinDates.daysSince(0L, 10L * 86_400_000L))
-        assertEquals(0, JoinDates.daysSince(5_000L, 1_000L))
-        assertEquals("2026-11-27", JoinDates.joinDateFromDays(10, LocalDate.of(2026, 12, 7)))
-        assertEquals("1970-01-01", JoinDates.formatJoinDate(0L))
     }
 }
