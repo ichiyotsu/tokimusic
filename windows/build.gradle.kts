@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "com.tokimusic"
-version = "0.1.30"
+version = "0.1.30-beta1"
 
 dependencies {
     implementation(compose.desktop.currentOs)
@@ -62,6 +62,9 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "TokiMusic"
+            // jpackage/MSI packageVersion must stay numeric (x.y.z): the
+            // -beta1 suffix lives in the project version above and in the
+            // release-facing naming, not in the MSI product version.
             packageVersion = "0.1.30"
             description = "TokiMusic for Windows"
             vendor = "Toki"
