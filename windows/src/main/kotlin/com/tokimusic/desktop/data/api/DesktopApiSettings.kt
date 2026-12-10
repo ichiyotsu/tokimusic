@@ -83,6 +83,31 @@ class DesktopApiSettings(
         persist()
     }
 
+    // --- 通用键值通道（0148：DesktopQqSettings 把 QqSettings 接口的
+    // qq* 键映射到同一个 properties 文件——必须走本类的 props 实例，
+    // 不能另开一个 Properties 写同一文件，否则整文件覆盖会互相洗掉
+    // 对方的键）。 ---
+    fun rawString(key: String, default: String = ""): String = props.getProperty(key, default)
+
+    fun putRawString(key: String, value: String) {
+        props.setProperty(key, value)
+        persist()
+    }
+
+    fun rawLong(key: String, default: Long = 0L): Long = props.getProperty(key)?.toLongOrNull() ?: default
+
+    fun putRawLong(key: String, value: Long) {
+        props.setProperty(key, value.toString())
+        persist()
+    }
+
+    fun rawInt(key: String, default: Int = 0): Int = props.getProperty(key)?.toIntOrNull() ?: default
+
+    fun putRawInt(key: String, value: Int) {
+        props.setProperty(key, value.toString())
+        persist()
+    }
+
     // --- Lyrics (Android SettingsStore keys, same defaults; 0141 node 3:
     // the player/MiniPlayer Pro read these instead of node 2's literals).
     // show_translation=true, show_romaji=false, karaoke_highlight=true,
@@ -141,6 +166,35 @@ class DesktopApiSettings(
     var neteaseEnabled: Boolean
         get() = bool("neteaseEnabled", true)
         set(v) = putBool("neteaseEnabled", v)
+
+    // --- 0148 任务 3：多源开关 / QQ 登录态 / 回顾瘦身水位。 ---
+    /** QQ source enable switch (Android setSourceEnabled(QQ); default off on Android too). */
+    var qqEnabled: Boolean
+        get() = bool("qqEnabled", false)
+        set(v) = putBool("qqEnabled", v)
+
+    /** YouTubeMusic source enable switch (Android setSourceEnabled(YOUTUBEMUSIC)). */
+    var youtubeEnabled: Boolean
+        get() = bool("youtubeEnabled", false)
+        set(v) = putBool("youtubeEnabled", v)
+
+    /** QQ login cookie blob (JSON of the musickey etc.; same plaintext trust model as [cookie]). */
+    var qqCookie: String
+        get() = string("qqCookie")
+        set(v) = putString("qqCookie", v)
+
+    /** YouTubeMusic anonymous visitorData (cacheable session state, not a credential). */
+    var ytVisitorData: String
+        get() = string("ytVisitorData")
+        set(v) = putString("ytVisitorData", v)
+
+    /** Last PlayEventLog monthly-compaction run (epoch ms; 0 = never). */
+    var lastCompactMs: Long
+        get() = props.getProperty("lastCompactMs")?.toLongOrNull() ?: 0L
+        set(v) {
+            props.setProperty("lastCompactMs", v.toString())
+            persist()
+        }
 
     // --- Profile customisation (Android 0.1.13 item 18). ---
     var customAvatarPath: String

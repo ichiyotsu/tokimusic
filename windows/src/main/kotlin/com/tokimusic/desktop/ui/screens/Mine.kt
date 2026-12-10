@@ -14,8 +14,10 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -55,6 +58,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,7 +87,6 @@ import androidx.compose.ui.unit.sp
 import com.tokimusic.desktop.AppState
 import com.tokimusic.desktop.Page
 import com.tokimusic.desktop.ui.components.Avatar
-import com.tokimusic.desktop.ui.components.OverlayTitleHeader
 import com.tokimusic.desktop.ui.components.SegmentPosition
 import com.tokimusic.desktop.ui.components.SettingsRow
 import com.tokimusic.desktop.ui.components.TokiDialog
@@ -112,51 +115,64 @@ private enum class SettingsSub(val title: String) {
     Lyrics("歌词"), Achievements("成就"), Account("账号"),
 }
 
-/** 源开关 / 退出登录的二次确认（Android SourceConfirm）。 */
+/** 源开关 / 退出登录的二次确认（Android SourceConfirm；0148 起三源）。 */
 private sealed interface SourceConfirm {
     data class Toggle(val enable: Boolean) : SourceConfirm
     data object Logout : SourceConfirm
+    data class QqToggle(val enable: Boolean) : SourceConfirm
+    data object QqLogout : SourceConfirm
+    data class YtToggle(val enable: Boolean) : SourceConfirm
 }
 
 /** 与 windows/build.gradle.kts 的 version 同步（关于 / 检查更新用）。 */
-private const val APP_VERSION = "0.1.30-beta1"
+internal const val APP_VERSION = "0.1.30-beta1"
 private const val TOKIUI_VERSION = "0.2.0-beta1"
 
 /** Android components/NeteaseBadgeBackground（源图标品牌色 #FF5757）。 */
 private val NeteaseBrand = Color(0xFFFF5757)
 
+/** QQ 音乐品牌绿（Android SourceBadge 的 QQ 色口径）。 */
+private val QqBrand = Color(0xFF31C27C)
+
+/** YouTube 品牌红（Android SourceBadge 的 YT 色口径）。 */
+private val YtBrand = Color(0xFFFF0000)
+
 /**
- * 「我的」页（Android ui/settings/SettingsScreen.kt 的 SettingsOverlay
- * 逐值移植，0141 节点 3）：全屏覆盖页——统一悬浮标题栏（标题随二级
- * 页切换、账号页带 beta 徽章、右上玻璃关闭/返回钮）+ 内容区（横
- * padding 24）。底色：有当前歌曲时走 settingsSheet 玻璃 veil 的桌面
- * 合成色，无当前歌曲回退 surfaceContainerLow（Android 同口径）。
- * Pad = 滑动主从（PadSettingsSlidingLayout）；Compact = 整页切换。
+ * 「我的」下拉面板（0148，用户定版形态，取代 0141 的全屏页）：
+ * 点标题栏头像后从其下方拉出的右侧大圆角面板——面板即「我的」页。
+ * 结构 = 面板头（标题随二级页切换、账号/成就带 beta 徽章、右上玻璃
+ * 返回/关闭钮）+ 单列内容（账号区 + 入口组，点入口在面板内滑入二级
+ * 页，返回钮逐级退回）。底色与旧全屏页同口径：有当前歌曲时走
+ * settingsSheet 玻璃 veil 的桌面合成色，否则 surfaceContainerLow。
+ * 面板外点击 / Esc 关闭（壳根层承担命中与动画，见 MinePanelOverlay）。
  *
- * 桌面差异（见 0141 NOTES）：登录走扫码弹窗（0141 节点 4 起与
- * Android 同形态）；成就作设置内 sub（节点 4 起，含 Pad 4:6 与紧凑
- * 两级形态）；源行只有 NeteaseMusic 一行（Single 分段），品牌图标未打包、用
- * MusicNote 形 + 品牌色替代；过期提示卡无 AuthState 概念不出现；
- * 歌词页只剩翻译/罗马音两行（实时/锁屏/悬浮歌词桌面无对应功能）；
- * 设计页无语言行（桌面无 i18n 基础设施）；通用页无崩溃日志行
- * （桌面无崩溃记录设施）。
+ * 与旧全屏页的形态差异（如实记录）：Pad 滑动主从在面板宽度下不成立，
+ * 面板内恒为单列进退（旧 Compact 形态）；成就页在面板内走紧凑两级
+ * （列表 → 详情），不走 Pad 4:6。各设置节本体（账号/通用/存储/设计/
+ * 音频/歌词/成就/账号）与旧页逐节共用同一实现，未改一节。
  */
 @Composable
-fun MineScreen(state: AppState, pad: Boolean) {
+fun BoxScope.MinePanelOverlay(state: AppState) {
     var sub by remember { mutableStateOf<SettingsSub?>(null) }
     val shownGroups = remember { mutableSetOf<String>() }
     val listStates = remember { mutableMapOf<SettingsSub?, LazyListState>() }
     var sourceConfirm by remember { mutableStateOf<SourceConfirm?>(null) }
     var algoNotice by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<String?>(null) }
-    // 扫码登录弹窗（Android SettingsScreen 的 showLogin，0141 节点 4 起
-    // 与 Android 同形态，不再走整页）。
     var showLogin by remember { mutableStateOf(false) }
-    // 成就详情的选中来源（Android achievementSource）：Pad 时是右区
-    // 详情的选中项、紧凑形态非空即二级详情打开；离开成就页时清空
-    // （Android LaunchedEffect(sub) 同口径）。
+    var showQqLogin by remember { mutableStateOf(false) }
     var achievementSource by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(sub) { if (sub != SettingsSub.Achievements) achievementSource = null }
+    // 面板关闭时回到一级（下次打开从「我的」主页开始，与 Android
+    // SettingsOverlay 每次打开的初始态一致）。
+    LaunchedEffect(state.minePanelOpen) {
+        if (!state.minePanelOpen) {
+            sub = null
+            sourceConfirm = null
+            showLogin = false
+            showQqLogin = false
+        }
+    }
     val scope = rememberCoroutineScope()
 
     val currentSong = state.engine.current
@@ -165,28 +181,74 @@ fun MineScreen(state: AppState, pad: Boolean) {
     val sheetBg = (if (currentSong != null) settingsSheetGlassFallback(coverColors, lightMode) else null)
         ?: MaterialTheme.colorScheme.surfaceContainerLow
 
-    fun openSub(target: SettingsSub) {
-        sub = target
-    }
-
-    Box(
-        Modifier.fillMaxSize().background(sheetBg),
+    val open = state.minePanelOpen
+    // ---- click-outside catcher (no scrim colour: the mock's panel
+    // floats over the plain page; the catcher only takes the clicks) ----
+    AnimatedVisibility(
+        visible = open,
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(180)),
     ) {
-        Column(Modifier.fillMaxSize()) {
-            OverlayTitleHeader(
-                title = sub?.title ?: "我的",
-                onBack = null,
-                onHeightMeasured = {},
-                strong = true,
-                titleBadge = if (sub == SettingsSub.Account || sub == SettingsSub.Achievements) "beta" else null,
-                trailing = {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { state.closeMine() },
+        )
+    }
+    // ---- the panel: pulls down from under the avatar (top-right) ----
+    AnimatedVisibility(
+        visible = open,
+        enter = expandVertically(
+            animationSpec = tween(if (state.reduceMotion) 0 else 280, easing = FastOutSlowInEasing),
+            expandFrom = Alignment.Top,
+        ) + fadeIn(tween(200)),
+        exit = shrinkVertically(
+            animationSpec = tween(if (state.reduceMotion) 0 else 220, easing = FastOutSlowInEasing),
+            shrinkTowards = Alignment.Top,
+        ) + fadeOut(tween(160)),
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(top = 128.dp, end = 24.dp, bottom = 24.dp)
+            .width(380.dp)
+            .fillMaxHeight(),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = sheetBg,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                // Panel header: title follows the sub page (with the beta
+                // badge on 账号/成就, as the old page header did); the
+                // glass chip steps back one level, or closes the panel
+                // from the top level.
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TokiText(
+                            sub?.title ?: "我的",
+                            style = MaterialTheme.typography.headlineSmall,
+                        )
+                        if (sub == SettingsSub.Account || sub == SettingsSub.Achievements) {
+                            SettingsBetaBadge()
+                        }
+                    }
                     TokiGlassIconButton(
-                        icon = Icons.Rounded.Close,
+                        icon = if (sub == null) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
                         label = if (sub == null) "关闭" else "返回",
                         strong = true,
                         onClick = {
-                            // 成就详情打开时返回先关详情（Android
-                            // SettingsOverlay 标题栏钮同口径）。
                             if (sub == SettingsSub.Achievements && achievementSource != null) {
                                 achievementSource = null
                             } else if (sub != null) {
@@ -196,59 +258,40 @@ fun MineScreen(state: AppState, pad: Boolean) {
                             }
                         },
                     )
-                },
-            )
-            Box(Modifier.weight(1f).padding(horizontal = 24.dp)) {
-                val subContent: LazyListScope.(SettingsSub) -> Unit = { target ->
-                    when (target) {
-                        SettingsSub.General -> generalSection(
-                            state,
-                            onAlgoNotice = { algoNotice = true },
-                            onCheckUpdate = { onDone ->
-                                scope.launch {
-                                    val latest = fetchLatestReleaseVersion()
-                                    onDone()
-                                    updateResult = when {
-                                        latest == null -> "检查失败，请稍后重试"
-                                        latest == APP_VERSION -> "已是最新版本"
-                                        else -> "发现新版本 $latest"
-                                    }
-                                }
-                            },
-                        )
-                        SettingsSub.Storage -> storageSection(state)
-                        SettingsSub.Personalize -> personalizeSection(state)
-                        SettingsSub.Audio -> audioSection(state)
-                        SettingsSub.Lyrics -> lyricsSection(state)
-                        SettingsSub.Account -> accountSection()
-                        SettingsSub.Achievements -> achievementsSection(
-                            state,
-                            pad = pad,
-                            detailLabel = achievementSource,
-                        ) { achievementSource = it }
-                    }
                 }
-                if (pad) {
-                    PadSettingsSlidingLayout(
-                        sheetBg = sheetBg,
-                        sub = sub,
-                        reduceMotion = state.reduceMotion,
-                        accountContent = {
-                            mainAccountSections(state, shownGroups, { sourceConfirm = it }, onLogin = { showLogin = true })
-                        },
-                        entryContent = {
-                            mainEntrySections(shownGroups, selectedSub = sub) { openSub(it) }
-                        },
-                        subListState = { target -> listStates.getOrPut(target) { LazyListState() } },
-                        subContent = subContent,
-                    )
-                } else {
+                Box(Modifier.weight(1f).padding(horizontal = 24.dp)) {
+                    val subContent: LazyListScope.(SettingsSub) -> Unit = { target ->
+                        when (target) {
+                            SettingsSub.General -> generalSection(
+                                state,
+                                onAlgoNotice = { algoNotice = true },
+                                onCheckUpdate = { onDone ->
+                                    scope.launch {
+                                        val latest = fetchLatestReleaseVersion()
+                                        onDone()
+                                        updateResult = when {
+                                            latest == null -> "检查失败，请稍后重试"
+                                            latest == APP_VERSION -> "已是最新版本"
+                                            else -> "发现新版本 $latest"
+                                        }
+                                    }
+                                },
+                            )
+                            SettingsSub.Storage -> storageSection(state)
+                            SettingsSub.Personalize -> personalizeSection(state)
+                            SettingsSub.Audio -> audioSection(state)
+                            SettingsSub.Lyrics -> lyricsSection(state)
+                            SettingsSub.Account -> accountSection()
+                            SettingsSub.Achievements -> achievementsSection(
+                                state,
+                                pad = false,
+                                detailLabel = achievementSource,
+                            ) { achievementSource = it }
+                        }
+                    }
                     AnimatedContent(
                         targetState = sub,
                         transitionSpec = {
-                            // Android 手机走 motionScheme 空间规格；桌面
-                            // M3 无对应，落等值 tween（动效类差异，见
-                            // 0141 差异清单第 5 条）。
                             if (targetState != null) {
                                 (slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(360))) togetherWith
                                     (slideOutHorizontally(tween(360, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(360)))
@@ -257,7 +300,7 @@ fun MineScreen(state: AppState, pad: Boolean) {
                                     (slideOutHorizontally(tween(360, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(360)))
                             }
                         },
-                        label = "settings-sub-page",
+                        label = "mine-panel-sub-page",
                         modifier = Modifier.fillMaxSize(),
                     ) { targetSub ->
                         val listState = remember(targetSub) { listStates.getOrPut(targetSub) { LazyListState() } }
@@ -269,8 +312,8 @@ fun MineScreen(state: AppState, pad: Boolean) {
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 if (targetSub == null) {
-                                    mainAccountSections(state, shownGroups, { sourceConfirm = it }, onLogin = { showLogin = true })
-                                    mainEntrySections(shownGroups, selectedSub = null) { openSub(it) }
+                                    mainAccountSections(state, shownGroups, { sourceConfirm = it }, onLogin = { showLogin = true }, onQqLogin = { showQqLogin = true })
+                                    mainEntrySections(shownGroups, selectedSub = null) { sub = it }
                                 } else {
                                     subContent(targetSub)
                                 }
@@ -281,145 +324,49 @@ fun MineScreen(state: AppState, pad: Boolean) {
                 }
             }
         }
-        sourceConfirm?.let { confirm ->
-            SourceConfirmDialog(
-                confirm = confirm,
-                onDismiss = { sourceConfirm = null },
-                onConfirm = {
-                    when (confirm) {
-                        is SourceConfirm.Toggle -> state.neteaseEnabled = confirm.enable
-                        SourceConfirm.Logout -> state.logout()
-                    }
-                    sourceConfirm = null
-                },
-            )
-        }
-        if (algoNotice) {
-            TokiDialog(
-                icon = Icons.Rounded.Info,
-                title = "算法推荐",
-                onDismiss = { algoNotice = false },
-            ) {
-                TokiText("算法推荐暂不可用", style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-        updateResult?.let { result ->
-            TokiDialog(
-                icon = Icons.Rounded.Info,
-                title = "检查更新",
-                onDismiss = { updateResult = null },
-            ) {
-                TokiText(result, style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-        if (showLogin) {
-            LoginDialog(state) { showLogin = false }
+    }
+    // Dialogs render at the shell root (not inside the panel card) so
+    // the overlay dialog covers the whole window, as it did when Mine
+    // was a full-screen page.
+    sourceConfirm?.let { confirm ->
+        SourceConfirmDialog(
+            confirm = confirm,
+            onDismiss = { sourceConfirm = null },
+            onConfirm = {
+                when (confirm) {
+                    is SourceConfirm.Toggle -> state.neteaseEnabled = confirm.enable
+                    SourceConfirm.Logout -> state.logout()
+                    is SourceConfirm.QqToggle -> state.qqEnabled = confirm.enable
+                    SourceConfirm.QqLogout -> state.qqLogout()
+                    is SourceConfirm.YtToggle -> state.youtubeEnabled = confirm.enable
+                }
+                sourceConfirm = null
+            },
+        )
+    }
+    if (algoNotice) {
+        TokiDialog(
+            icon = Icons.Rounded.Info,
+            title = "算法推荐",
+            onDismiss = { algoNotice = false },
+        ) {
+            TokiText("算法推荐暂不可用", style = MaterialTheme.typography.bodyMedium)
         }
     }
-}
-
-/**
- * 「我的」Pad 滑动主从布局（Android PadSettingsSlidingLayout 逐值
- * 移植）：一级态 = 账号区（4) + 入口列（6)；点入口后账号区整体向左
- * 滑出、入口列左移到「4」位落成主栏（宽 6→4)，二级页从右缘滑入
- * 「6」区；返回同一进度反向播放。进度 = animateFloatAsState 360ms
- * FastOutSlowIn，三列位移全走 offset 布局 lambda；滑动面无 haze
- * （桌面玻璃本就是定色合成，天然满足）。退场期间 shownSub 保留将
- * 退出的二级页，进度归零才卸载；主从态点另一入口直接换内容。
- * gap = 16；accountW = (W − gap) × 0.4；entriesW = (W − gap) × 0.6。
- * 减少动效开启时动画时长归零（设计页开关的真实作用点）。
- */
-@Composable
-private fun PadSettingsSlidingLayout(
-    sheetBg: Color,
-    sub: SettingsSub?,
-    reduceMotion: Boolean,
-    accountContent: LazyListScope.() -> Unit,
-    entryContent: LazyListScope.() -> Unit,
-    subListState: (SettingsSub) -> LazyListState,
-    subContent: LazyListScope.(SettingsSub) -> Unit,
-) {
-    var shownSub by remember { mutableStateOf<SettingsSub?>(null) }
-    LaunchedEffect(sub) { if (sub != null) shownSub = sub }
-    val progress by animateFloatAsState(
-        targetValue = if (sub != null) 1f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else tween(durationMillis = 360, easing = FastOutSlowInEasing),
-        label = "settings-pad-master-detail",
-    )
-    LaunchedEffect(progress) { if (progress == 0f && sub == null) shownSub = null }
-    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
-        val gap = 16.dp
-        val accountW = (maxWidth - gap) * 0.4f
-        val entriesW = (maxWidth - gap) * 0.6f
-        val density = LocalDensity.current
-        val accountShiftPx = with(density) { (accountW + gap).toPx() }
-        val gapPx = with(density) { gap.toPx() }
-        if (progress < 1f) {
-            PadSettingsColumn(
-                Modifier.width(accountW).offset { IntOffset(-(progress * accountShiftPx).roundToInt(), 0) },
-                sheetBg, accountContent,
-            )
-        }
-        PadSettingsColumn(
-            Modifier
-                .width(entriesW + (accountW - entriesW) * progress)
-                .offset { IntOffset(((1f - progress) * accountShiftPx).roundToInt(), 0) },
-            sheetBg, entryContent,
-        )
-        val currentSub = shownSub
-        if (currentSub != null) {
-            val detailState = remember(currentSub) { subListState(currentSub) }
-            Box(
-                Modifier.width(entriesW).offset {
-                    val entriesX = (1f - progress) * accountShiftPx
-                    val entriesWPx = with(density) { (entriesW + (accountW - entriesW) * progress).toPx() }
-                    IntOffset((entriesX + entriesWPx + gapPx).roundToInt(), 0)
-                },
-            ) {
-                SettingsSubColumn(sheetBg, detailState) { subContent(currentSub) }
-            }
+    updateResult?.let { result ->
+        TokiDialog(
+            icon = Icons.Rounded.Info,
+            title = "检查更新",
+            onDismiss = { updateResult = null },
+        ) {
+            TokiText(result, style = MaterialTheme.typography.bodyMedium)
         }
     }
-}
-
-/** 一级页列外壳（Android PadSettingsColumn）：LazyColumn（顶 12 /
- *  组间 12 / 底 24）+ 按滚动状态出没的上下 24dp 淡出。 */
-@Composable
-private fun PadSettingsColumn(
-    modifier: Modifier,
-    sheetBg: Color,
-    content: LazyListScope.() -> Unit,
-) {
-    val listState = rememberLazyListState()
-    Box(modifier.fillMaxHeight()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content,
-        )
-        SettingsColumnFades(listState, sheetBg)
+    if (showLogin) {
+        LoginDialog(state) { showLogin = false }
     }
-}
-
-/** 二级页列外壳（Android SettingsSubColumn）：与一级页列同壳，
- *  滚动状态从外层 map 取（切页不丢位置）。 */
-@Composable
-private fun SettingsSubColumn(
-    sheetBg: Color,
-    listState: LazyListState,
-    content: LazyListScope.() -> Unit,
-) {
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content,
-        )
-        SettingsColumnFades(listState, sheetBg)
+    if (showQqLogin) {
+        QqLoginDialog(state) { showQqLogin = false }
     }
 }
 
@@ -510,6 +457,7 @@ private fun LazyListScope.mainAccountSections(
     shownGroups: MutableSet<String>,
     onRequestConfirm: (SourceConfirm) -> Unit,
     onLogin: () -> Unit,
+    onQqLogin: () -> Unit,
 ) {
     item {
         val profile = state.profile
@@ -652,7 +600,10 @@ private fun LazyListScope.mainAccountSections(
             }
         }
     }
-    // 源行组（stagger 第 1 档）：桌面只有 NeteaseMusic 一行（Single）。
+    // 源行组（stagger 第 1 档）：0148 起三源三行（差异 #25 销账）——
+    // NeteaseMusic / QQMusic / YouTubeMusic，各自开关 + 登录态。
+    // QQ 登录走短信验证码对话框；YT 无登录（匿名 InnerTube），行内
+    // 只留开关，账号位写明「无需登录」。
     item {
         Column(
             Modifier.fillMaxWidth().then(settingsGroupEnterModifier("main-sources", 1, shownGroups)),
@@ -666,7 +617,31 @@ private fun LazyListScope.mainAccountSections(
                 onToggle = { onRequestConfirm(SourceConfirm.Toggle(it)) },
                 onLogout = { onRequestConfirm(SourceConfirm.Logout) },
                 onLogin = onLogin,
-                position = SegmentPosition.Single,
+                position = SegmentPosition.First,
+            )
+            SourceRow(
+                name = "QQMusic",
+                accountText = state.qqProfile?.nickname,
+                loggedIn = state.qqProfile != null,
+                enabled = state.qqEnabled,
+                onToggle = { onRequestConfirm(SourceConfirm.QqToggle(it)) },
+                onLogout = { onRequestConfirm(SourceConfirm.QqLogout) },
+                onLogin = onQqLogin,
+                position = SegmentPosition.Middle,
+                toggleEnabled = true,
+                brandColor = QqBrand,
+            )
+            SourceRow(
+                name = "YouTubeMusic",
+                accountText = "无需登录",
+                loggedIn = false,
+                enabled = state.youtubeEnabled,
+                onToggle = { onRequestConfirm(SourceConfirm.YtToggle(it)) },
+                onLogout = {},
+                onLogin = null,
+                position = SegmentPosition.Last,
+                toggleEnabled = true,
+                brandColor = YtBrand,
             )
         }
     }
@@ -774,11 +749,15 @@ private fun SourceRow(
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
     onLogout: () -> Unit,
-    onLogin: () -> Unit,
+    onLogin: (() -> Unit)?,
     position: SegmentPosition = SegmentPosition.Single,
+    // 0148：QQ/YT 的源开关不以登录为门槛（YT 根本没有登录）；网易云
+    // 行保持 0141 口径（未登录时开关禁用、整行点击不切换）。
+    toggleEnabled: Boolean = loggedIn,
+    brandColor: Color = NeteaseBrand,
 ) {
     Card(
-        onClick = { if (loggedIn) onToggle(!enabled) },
+        onClick = { if (toggleEnabled) onToggle(!enabled) },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         shape = segmentedCorners(position, 28.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -788,10 +767,10 @@ private fun SourceRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(NeteaseBrand.copy(alpha = 0.15f)),
+                Modifier.size(40.dp).clip(CircleShape).background(brandColor.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = NeteaseBrand, modifier = Modifier.size(24.dp))
+                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = brandColor, modifier = Modifier.size(24.dp))
             }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
@@ -807,8 +786,8 @@ private fun SourceRow(
                     Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "退出登录", tint = TokiLogoutRed)
                 }
             }
-            Switch(checked = enabled, onCheckedChange = onToggle, enabled = loggedIn)
-            if (!loggedIn) {
+            Switch(checked = enabled, onCheckedChange = onToggle, enabled = toggleEnabled)
+            if (!loggedIn && onLogin != null) {
                 TextButton(onClick = onLogin) { TokiText("登录") }
             }
         }
@@ -829,6 +808,21 @@ private fun SourceConfirmDialog(confirm: SourceConfirm, onDismiss: () -> Unit, o
             "退出后该源的歌单与收藏不再显示，本地播放不受影响。",
             true,
         )
+        is SourceConfirm.QqToggle -> if (confirm.enable) {
+            Triple("启用QQMusic？", "启用后Home、Library与搜索将显示QQMusic 的内容。", false)
+        } else {
+            Triple("停用QQMusic？", "停用后该源的内容不再显示，本地播放不受影响。", false)
+        }
+        SourceConfirm.QqLogout -> Triple(
+            "退出登录QQMusic？",
+            "退出后该源的歌单与收藏不再显示，本地播放不受影响。",
+            true,
+        )
+        is SourceConfirm.YtToggle -> if (confirm.enable) {
+            Triple("启用YouTubeMusic？", "启用后搜索将可切换到 YouTubeMusic 源（无需登录）。", false)
+        } else {
+            Triple("停用YouTubeMusic？", "停用后该源的内容不再显示，本地播放不受影响。", false)
+        }
     }
     TokiDialog(
         icon = if (isLogout) Icons.AutoMirrored.Rounded.Logout else Icons.Rounded.SwapHoriz,
@@ -945,7 +939,7 @@ private fun LazyListScope.generalSection(
 
 /** 手动检查更新：查本仓库 latest release 的 tag（与 Android
  *  UpdateChecker 同一事实来源）；失败返回 null。 */
-private suspend fun fetchLatestReleaseVersion(): String? = withContext(Dispatchers.IO) {
+internal suspend fun fetchLatestReleaseVersion(): String? = withContext(Dispatchers.IO) {
     runCatching {
         val conn = URL("https://api.github.com/repos/ichiyotsu/tokimusic/releases/latest").openConnection() as HttpURLConnection
         conn.setRequestProperty("User-Agent", "TokiMusic-Desktop")

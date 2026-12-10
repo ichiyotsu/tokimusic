@@ -215,14 +215,52 @@ fun PlaylistDetailScreen(
     var reloadKey by remember(page.id) { mutableStateOf(0) }
     LaunchedEffect(page.id, reloadKey) {
         loadError = false
-        if (state.demoMode) {
-            val p = state.playlistById(page.id) ?: DemoData.playlists.first()
-            detail = p to DemoData.songs
-        } else {
-            val fetched = withContext(Dispatchers.IO) {
-                runCatching { state.client.playlistDetail(page.id) }
+        // 0148：先分流虚拟/异源歌单（回顾月度歌单 + QQ 歌单/排行榜），
+        // 它们不在网易云 id 空间里，不能走 client.playlistDetail。
+        val retroMonth = com.tokimusic.desktop.player.Retrospective.monthKeyOfPlaylist(page.id)
+        val known = state.playlistById(page.id)
+        when {
+            retroMonth != null -> {
+                val songs = withContext(Dispatchers.IO) { state.retrospectiveSongs(retroMonth) }
+                val retroPlaylist = com.tokimusic.desktop.data.Playlist(
+                    id = page.id,
+                    name = "${com.tokimusic.desktop.player.Retrospective.yearOf(retroMonth)}年${com.tokimusic.desktop.player.Retrospective.monthOf(retroMonth)}月回顾",
+                    trackCount = songs.size,
+                    description = com.tokimusic.desktop.player.Retrospective.coverSubtitle(retroMonth),
+                )
+                detail = retroPlaylist to songs
             }
-            fetched.onSuccess { detail = it }.onFailure { loadError = true }
+            known?.source == com.tokimusic.desktop.data.MusicSource.QQ -> {
+                val fetched = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val topId = com.tokimusic.desktop.data.QqPlaylistIds.topIdOf(page.id)
+                        if (topId != null) {
+                            val (title, songs) = state.qqClient.toplistDetail(topId)
+                            com.tokimusic.desktop.data.Playlist(
+                                id = page.id,
+                                name = title.ifBlank { known.name },
+                                coverUrl = known.coverUrl,
+                                trackCount = songs.size,
+                                source = com.tokimusic.desktop.data.MusicSource.QQ,
+                                sourceId = topId.toString(),
+                            ) to songs
+                        } else {
+                            state.qqClient.playlistDetail(known.sourceId.toLongOrNull() ?: 0L)
+                        }
+                    }
+                }
+                fetched.onSuccess { detail = it }.onFailure { loadError = true }
+            }
+            state.demoMode -> {
+                val p = known ?: DemoData.playlists.first()
+                detail = p to DemoData.songs
+            }
+            else -> {
+                val fetched = withContext(Dispatchers.IO) {
+                    runCatching { state.client.playlistDetail(page.id) }
+                }
+                fetched.onSuccess { detail = it }.onFailure { loadError = true }
+            }
         }
     }
     // 未加载完前的信息来源：已加载列表里的同一歌单（封面/名字已知），

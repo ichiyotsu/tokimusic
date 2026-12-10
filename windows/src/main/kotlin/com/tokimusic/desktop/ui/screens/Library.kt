@@ -70,6 +70,9 @@ import com.tokimusic.desktop.ui.components.formatHours
 import com.tokimusic.desktop.ui.layout.LayoutMath
 import com.tokimusic.desktop.ui.theme.fontFamilyForText
 import com.tokimusic.desktop.ui.theme.tokiPageColor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 资料库页（Android ui/library/LibraryScreen.kt 逐值移植，0141 节点 3）。
@@ -223,14 +226,16 @@ internal fun LazyListScope.librarySideItems(
                 LibraryStatsSource.NETEASE -> StatsPair(
                     level = state.neteaseLevel?.let { "Lv.$it" } ?: "—",
                     minutes = if (loggedIn) formatHours(state.estimatedListeningMinutes) else "—",
-                    onMinutesClick = null,
+                    // 0148 ③：网易云听歌时长 → 收听报告页（周/年两档）。
+                    onMinutesClick = { state.page = Page.NeteaseReport },
                     // 0136 第 4 条：估算徽章（网易云无权威总时长字段）。
                     minutesBadge = "估算",
                 )
                 else -> StatsPair(
                     level = "Lv.${state.localStats.level}",
                     minutes = state.localStats.minutes?.let { formatHours(it) } ?: "—",
-                    onMinutesClick = null,
+                    // 0148 ③：本地听歌时长 → 听歌统计页（本机数据）。
+                    onMinutesClick = { state.page = Page.ListeningStats },
                     onLevelClick = { state.page = Page.LevelDetail },
                     levelBadge = "beta",
                     // Android 是 ic_local_music  drawable；桌面未打包该
@@ -408,7 +413,7 @@ internal fun LazyListScope.librarySectionItems(
     when (section) {
         LibrarySection.Liked -> {
             val likedSongs = state.likedSongs
-            if (likedSongs.isEmpty()) {
+            if (likedSongs.isEmpty() && state.qqFavSongs.isEmpty()) {
                 item { LibraryEmptyText("还没有喜欢的歌曲，在播放器里点星标收藏") }
             } else {
                 itemsIndexed(likedSongs) { i, song ->
@@ -417,11 +422,27 @@ internal fun LazyListScope.librarySectionItems(
                         if (idx >= 0) state.playSongs(likedSongs, idx, null, "收藏")
                     }
                 }
+                // 0148 ⑥：QQ 喜欢的歌曲（QQ 登录后同步，独立分组呈现，
+                // 与网易云喜欢分开计数/播放队列）。
+                if (state.qqFavSongs.isNotEmpty()) {
+                    item {
+                        TokiText(
+                            "QQMusic 喜欢的歌曲",
+                            Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                    itemsIndexed(state.qqFavSongs) { i, song ->
+                        SongRow(song, i, onLongPress = { state.openSongActions(it) }) {
+                            state.playSongs(state.qqFavSongs, i, null, "QQMusic 收藏")
+                        }
+                    }
+                }
             }
         }
         LibrarySection.Playlists -> {
             val groups = PlaylistGrouping.group(state.myPlaylists, state.profile?.uid ?: 0)
-            if (groups.all { it.value.isEmpty() }) {
+            if (groups.all { it.value.isEmpty() } && state.qqPlaylists.isEmpty()) {
                 item { LibraryEmptyText("还没有歌单") }
             } else {
                 groups.forEach { (group, list) ->
@@ -434,6 +455,52 @@ internal fun LazyListScope.librarySectionItems(
                         )
                     }
                     items(list) { playlist ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .clickable { state.page = Page.PlaylistDetail(playlist.id, PlaylistOrigin.Library) }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(56.dp)) {
+                                AsyncCover(
+                                    playlist.coverUrl,
+                                    Modifier.matchParentSize().clip(RoundedCornerShape(16.dp)),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                TokiText(
+                                    playlist.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontFamily = fontFamilyForText(playlist.name),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                TokiText(
+                                    "${playlist.trackCount} 首 · ${playlist.creatorName}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                // 0148 ⑥：QQ 歌单（自建 + 收藏，QQ 登录后同步），独立
+                // 分组；点开走 PlaylistDetailRoute 的 QQ 分支取歌。
+                if (state.qqPlaylists.isNotEmpty()) {
+                    item {
+                        TokiText(
+                            "QQMusic 歌单",
+                            Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                    items(state.qqPlaylists) { playlist ->
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
                                 .clip(RoundedCornerShape(20.dp))
@@ -596,19 +663,96 @@ private fun AlbumRow(state: AppState, album: Album) {
 }
 
 /**
- * 本地分区（Android LocalLibraryPage 的桌面现状）：Android 是三桶
- * 扫描 / 解密导入页，桌面尚无本地扫描与导入实现（无本地曲库数据
- * 层）——分区内如实呈现空态，不造导入按钮与假数据（见 NOTES）。
+ * 本地分区（0148 任务 3 ② 落地）：选文件夹递归扫描音频文件（mp3 /
+ * flac / wav / ogg / m4a / aac），读标签/封面/内嵌歌词登记进
+ * LocalLibraryStore，分区列出全部本地歌曲（点击播放、长按操作菜单）。
+ * Android 的三桶（NeteaseMusic / QQMusic / Device）是 Android 文件
+ * 布局专有概念，桌面统一为「导入文件夹」一个入口（见 NOTES 平台
+ * 差异）。扫描在 IO 线程跑，完成后经 AppState.localSongs 刷新列表。
  */
 @Composable
 private fun LocalLibraryContent(state: AppState, topPadding: Dp, bottomPadding: Dp) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var scanning by remember { mutableStateOf(false) }
+    var scanNote by remember { mutableStateOf<String?>(null) }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = topPadding + 8.dp, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { LibraryEmptyText("读取 NeteaseMusic / QQMusic 与 Device 的本地文件") }
-        item { LibraryEmptyText("本地导入尚未移植到桌面端，本地歌曲为空。") }
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    TokiText(
+                        "本地歌曲 ${state.localSongs.size} 首",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    TokiText(
+                        scanNote ?: "导入后保存在本机，离线可播",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Box(
+                    Modifier.clip(RoundedCornerShape(percent = 50))
+                        .background(MaterialTheme.colorScheme.primary)
+                        .clickable(enabled = !scanning) {
+                            scanning = true
+                            scanNote = null
+                            scope.launch {
+                                val dir = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        var picked: java.io.File? = null
+                                        javax.swing.SwingUtilities.invokeAndWait {
+                                            val chooser = javax.swing.JFileChooser().apply {
+                                                fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
+                                                dialogTitle = "选择音乐文件夹"
+                                            }
+                                            if (chooser.showOpenDialog(null) ==
+                                                javax.swing.JFileChooser.APPROVE_OPTION
+                                            ) {
+                                                picked = chooser.selectedFile
+                                            }
+                                        }
+                                        picked
+                                    }.getOrNull()
+                                }
+                                if (dir == null) {
+                                    scanning = false
+                                } else {
+                                    val (added, total) = withContext(Dispatchers.IO) {
+                                        com.tokimusic.desktop.data.local.LocalScanner
+                                            .scanFolder(state.localStore, dir)
+                                    }
+                                    state.refreshLocalSongs()
+                                    scanning = false
+                                    scanNote = "扫描了 $total 个音频文件，新增 $added 首"
+                                }
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    TokiText(
+                        if (scanning) "扫描中…" else "导入文件夹",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+            }
+        }
+        if (state.localSongs.isEmpty()) {
+            item { LibraryEmptyText("还没有导入本地歌曲。点「导入文件夹」选择存放音乐的文件夹。") }
+        } else {
+            itemsIndexed(state.localSongs) { i, song ->
+                SongRow(song, onLongPress = { state.openSongActions(it) }) {
+                    state.playSongs(state.localSongs, i)
+                }
+            }
+        }
     }
 }
 

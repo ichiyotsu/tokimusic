@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -101,10 +102,48 @@ fun WindowControlsCapsule(
     }
 }
 
+/**
+ * Bare-glyph window controls (0148, the user's top-bar mock): the same
+ * three actions without the glass capsule — the glyphs sit directly on
+ * the header's brand row, right of the avatar, exactly as drawn in the
+ * mock ("O − O X" with no pill behind them). Segments are 40dp squares;
+ * the hover wash is a small rounded rect so a hovered segment still
+ * reads as a button, and the close segment keeps the Windows red.
+ * Used by the shell header; the 0143 capsule above remains in service
+ * on the Player page, which has no header row to fuse into.
+ */
+@Composable
+fun WindowControlsBare(
+    windowState: WindowState,
+    onCloseRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val maximized = windowState.placement == WindowPlacement.Maximized
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        WindowControlButton(
+            label = "最小化",
+            bare = true,
+            onClick = { windowState.isMinimized = true },
+        ) { drawMinimizeGlyph(it) }
+        WindowControlButton(
+            label = if (maximized) "还原" else "最大化",
+            bare = true,
+            onClick = { toggleWindowMaximized(windowState) },
+        ) { if (maximized) drawRestoreGlyph(it) else drawMaximizeGlyph(it) }
+        WindowControlButton(
+            label = "关闭",
+            danger = true,
+            bare = true,
+            onClick = onCloseRequest,
+        ) { drawCloseGlyph(it) }
+    }
+}
+
 @Composable
 private fun WindowControlButton(
     label: String,
     danger: Boolean = false,
+    bare: Boolean = false,
     onClick: () -> Unit,
     glyph: DrawScope.(Color) -> Unit,
 ) {
@@ -122,11 +161,19 @@ private fun WindowControlButton(
     val glyphColor = if (danger && (hovered || pressed)) Color.White else onSurface
     TokiLongPressLabel(label) {
         Box(
-            Modifier
-                .width(WindowControlSegmentWidth)
-                .height(WindowControlsCapsuleHeight)
-                .background(wash)
-                .clickable(interactionSource = interaction, indication = null) { onClick() },
+            if (bare) {
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(wash)
+                    .clickable(interactionSource = interaction, indication = null) { onClick() }
+            } else {
+                Modifier
+                    .width(WindowControlSegmentWidth)
+                    .height(WindowControlsCapsuleHeight)
+                    .background(wash)
+                    .clickable(interactionSource = interaction, indication = null) { onClick() }
+            },
             contentAlignment = Alignment.Center,
         ) {
             Canvas(Modifier.width(15.dp).height(15.dp)) { glyph(glyphColor) }

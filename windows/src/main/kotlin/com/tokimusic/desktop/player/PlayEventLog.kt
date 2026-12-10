@@ -108,8 +108,149 @@ class PlayEventLog(
     fun recentEvents(limit: Int = 5000): List<PlayEvent> =
         loadAll().sortedByDescending { it.playedAtMs }.take(limit)
 
+    // ---- 月度聚合（0148 任务 3 ④：Android PlayEventLog 瘦身口径移植）----
+    // 不变量（与 Android 相同）：一条事件要么还在原始表、要么已进聚合
+    // 表，永不同时存在。聚合存独立 JSON 文件（歌曲 + 歌手两张表）。
+
+    private val aggFile: File = File(file.parentFile, "monthly-agg.json")
+
+    @Synchronized
+    fun monthlySongAggregates(): List<MonthlySongAgg> {
+        val o = loadAgg()
+        val arr = o.optJSONArray("songs") ?: return emptyList()
+        return (0 until arr.length()).map { i ->
+            val a = arr.getJSONObject(i)
+            MonthlySongAgg(a.optInt("monthKey"), a.optLong("songId"), a.optString("source"), a.optInt("plays"), a.optLong("seconds"))
+        }
+    }
+
+    @Synchronized
+    fun monthlyArtistAggregates(): List<MonthlyArtistAgg> {
+        val o = loadAgg()
+        val arr = o.optJSONArray("artists") ?: return emptyList()
+        return (0 until arr.length()).map { i ->
+            val a = arr.getJSONObject(i)
+            MonthlyArtistAgg(a.optInt("monthKey"), a.optString("artistName"), a.optLong("seconds"))
+        }
+    }
+
+    private fun loadAgg(): JSONObject {
+        val raw = runCatching { if (aggFile.exists()) aggFile.readText() else "" }.getOrDefault("")
+        if (raw.isBlank()) return JSONObject()
+        return runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+    }
+
+    private fun saveAgg(songs: List<MonthlySongAgg>, artists: List<MonthlyArtistAgg>) {
+        val songArr = org.json.JSONArray()
+        for (a in songs) {
+            songArr.put(
+                JSONObject().put("monthKey", a.monthKey).put("songId", a.songId)
+                    .put("source", a.source).put("plays", a.plays).put("seconds", a.seconds),
+            )
+        }
+        val artistArr = org.json.JSONArray()
+        for (a in artists) {
+            artistArr.put(
+                JSONObject().put("monthKey", a.monthKey).put("artistName", a.artistName).put("seconds", a.seconds),
+            )
+        }
+        runCatching {
+            aggFile.parentFile?.mkdirs()
+            aggFile.writeText(JSONObject().put("songs", songArr).put("artists", artistArr).toString())
+        }
+    }
+
+    /**
+     * 瘦身（Android compactIfDue 同口径）：距上次超过一周才跑；把当前月
+     * 之前的原始事件汇总进月度聚合表并从原始表删除。返回是否真的跑了
+     * （调用方据此更新 lastCompactMs）。
+     */
+    @Synchronized
+    fun compactIfDue(nowMs: Long, lastCompactMs: Long): Boolean {
+        if (nowMs - lastCompactMs < COMPACT_INTERVAL_MS) return false
+        val cutoff = startOfCurrentMonthMs(nowMs)
+        val events = loadAll()
+        val (old, recent) = events.partition { it.playedAtMs < cutoff }
+        if (old.isEmpty()) return true
+        val (newSongs, newArtists) = aggregatePlayEvents(old)
+        val songs = (monthlySongAggregates() + newSongs)
+            .groupBy { Triple(it.monthKey, it.songId, it.source) }
+            .map { (_, v) -> v.first().copy(plays = v.sumOf { it.plays }, seconds = v.sumOf { it.seconds }) }
+        val artists = (monthlyArtistAggregates() + newArtists)
+            .groupBy { it.monthKey to it.artistName }
+            .map { (_, v) -> v.first().copy(seconds = v.sumOf { it.seconds }) }
+        saveAgg(songs, artists)
+        saveAll(recent)
+        return true
+    }
+
     companion object {
         const val MAX_RAW_EVENTS = 20_000
         const val SOURCE_NETEASE = "NETEASE"
+        const val SOURCE_QQ = "QQ"
+        const val SOURCE_YOUTUBEMUSIC = "YOUTUBEMUSIC"
+        const val SOURCE_LOCAL = "LOCAL"
+        const val COMPACT_INTERVAL_MS = 7L * 24 * 3600 * 1000
     }
+}
+
+/** 月度歌曲聚合行（Android MonthlySongAgg 同形）。 */
+data class MonthlySongAgg(
+    val monthKey: Int,
+    val songId: Long,
+    val source: String,
+    val plays: Int,
+    val seconds: Long,
+)
+
+/** 月度歌手聚合行（Android MonthlyArtistAgg 同形）。 */
+data class MonthlyArtistAgg(
+    val monthKey: Int,
+    val artistName: String,
+    val seconds: Long,
+)
+
+/** 一批事件 → 月度聚合（Android aggregatePlayEvents 逐字移植，纯函数）。 */
+fun aggregatePlayEvents(events: List<PlayEvent>): Pair<List<MonthlySongAgg>, List<MonthlyArtistAgg>> {
+    val songs = LinkedHashMap<Triple<Int, Long, String>, MonthlySongAgg>()
+    val artists = LinkedHashMap<Pair<Int, String>, MonthlyArtistAgg>()
+    for (e in events) {
+        val mk = retrospectiveMonthKey(e.playedAtMs)
+        val sKey = Triple(mk, e.songId, e.source)
+        val cur = songs[sKey]
+        songs[sKey] = if (cur == null) {
+            MonthlySongAgg(mk, e.songId, e.source, 1, e.playedSeconds)
+        } else {
+            cur.copy(plays = cur.plays + 1, seconds = cur.seconds + e.playedSeconds)
+        }
+        for (name in e.artistNames) {
+            val aKey = mk to name
+            val aCur = artists[aKey]
+            artists[aKey] = if (aCur == null) {
+                MonthlyArtistAgg(mk, name, e.playedSeconds)
+            } else {
+                aCur.copy(seconds = aCur.seconds + e.playedSeconds)
+            }
+        }
+    }
+    return songs.values.toList() to artists.values.toList()
+}
+
+/** 当前月第一天的本地零点毫秒（Android startOfCurrentMonthMs 同口径）。 */
+fun startOfCurrentMonthMs(nowMs: Long): Long {
+    val cal = java.util.Calendar.getInstance()
+    cal.timeInMillis = nowMs
+    cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+    cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+    cal.set(java.util.Calendar.MINUTE, 0)
+    cal.set(java.util.Calendar.SECOND, 0)
+    cal.set(java.util.Calendar.MILLISECOND, 0)
+    return cal.timeInMillis
+}
+
+/** 月份键 monthKey = year*12 + (month-1)（Retrospective 同口径，聚合与回顾共用）。 */
+fun retrospectiveMonthKey(timeMs: Long): Int {
+    val cal = java.util.Calendar.getInstance()
+    cal.timeInMillis = timeMs
+    return cal.get(java.util.Calendar.YEAR) * 12 + cal.get(java.util.Calendar.MONTH)
 }

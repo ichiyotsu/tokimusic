@@ -72,7 +72,9 @@ compose.desktop {
             // the same-version overlay install corrupted the app image.
             // Every installer must carry an internal version higher than
             // anything already installed so MSI treats it as an upgrade.
-            packageVersion = "0.1.31"
+            // 0148: bumped 0.1.31 -> 0.1.32 for the same reason (the 0143
+            // test build with internal 0.1.31 is already installed).
+            packageVersion = "0.1.32"
             description = "TokiMusic for Windows"
             vendor = "Toki"
             // App icon (0139): the Android launcher icon, flattened from its

@@ -51,6 +51,11 @@ class SongCacheStore(
             .put("durationMs", song.durationMs)
             .put("fee", song.fee)
             .put("publishTime", song.publishTime)
+            // 0148：源字段落盘——QQ/本地歌的 sourceId（mid/路径）丢了就
+            // 无法再播，最近播放/回顾解析必须靠它还原。
+            .put("source", song.source.name)
+            .put("sourceId", song.sourceId)
+            .put("mediaMid", song.mediaMid)
     }
 
     private fun songFromJson(o: JSONObject): Song {
@@ -72,11 +77,15 @@ class SongCacheStore(
             durationMs = o.optLong("durationMs"),
             fee = o.optInt("fee"),
             publishTime = o.optLong("publishTime"),
+            source = runCatching { MusicSource.valueOf(o.optString("source", "NETEASE")) }
+                .getOrDefault(MusicSource.NETEASE),
+            sourceId = o.optString("sourceId"),
+            mediaMid = o.optString("mediaMid"),
         )
     }
 
     @Synchronized
-    fun put(song: Song, source: String = "NETEASE") {
+    fun put(song: Song, source: String = song.source.name) {
         val o = load()
         o.put(key(source, song.id), songToJson(song))
         save(o)

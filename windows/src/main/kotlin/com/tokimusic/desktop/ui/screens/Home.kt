@@ -1,6 +1,7 @@
 package com.tokimusic.desktop.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -187,6 +188,63 @@ fun HomeScreen(
                             items(visiblePlaylists, key = { it.id }) { playlist ->
                                 PlaylistCard(playlist, cardWidth = padCellWidthDp.dp) {
                                     state.page = Page.PlaylistDetail(playlist.id, com.tokimusic.desktop.PlaylistOrigin.Home)
+                                }
+                            }
+                        }
+                    }
+                }
+                // ---- retrospective (0148 任务 3 ④): past months with
+                // enough plays get a generated-cover card; the detail is
+                // the virtual playlist -(100 + monthKey). Data is the
+                // local PlayEventLog + monthly aggregates — months below
+                // the ≥10 distinct-songs threshold simply never appear. ----
+                if (state.retrospectiveMonths.isNotEmpty()) {
+                    item {
+                        TokiText(
+                            "回顾",
+                            Modifier.padding(horizontal = 24.dp),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        androidx.compose.foundation.lazy.LazyRow(
+                            Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 24.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            items(state.retrospectiveMonths, key = { it.first }) { (monthKey, _) ->
+                                val colors = com.tokimusic.desktop.player.Retrospective
+                                    .coverColors(monthKey, state.darkTheme)
+                                Box(
+                                    Modifier.width(140.dp).height(140.dp)
+                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
+                                        .background(
+                                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                                colors,
+                                                start = androidx.compose.ui.geometry.Offset.Zero,
+                                                end = androidx.compose.ui.geometry.Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
+                                            ),
+                                        )
+                                        .clickable {
+                                            state.page = Page.PlaylistDetail(
+                                                com.tokimusic.desktop.player.Retrospective.playlistId(monthKey),
+                                                com.tokimusic.desktop.PlaylistOrigin.Home,
+                                            )
+                                        }
+                                        .padding(16.dp),
+                                ) {
+                                    Column {
+                                        TokiText(
+                                            com.tokimusic.desktop.player.Retrospective.coverTitle(monthKey),
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            color = androidx.compose.ui.graphics.Color.White,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        )
+                                        TokiText(
+                                            com.tokimusic.desktop.player.Retrospective.coverSubtitle(monthKey),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f),
+                                        )
+                                    }
                                 }
                             }
                         }

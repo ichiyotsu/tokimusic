@@ -1,6 +1,7 @@
 package com.tokimusic.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -51,10 +52,11 @@ import com.tokimusic.desktop.ui.components.MiniPlayerPro
 import com.tokimusic.desktop.ui.components.MoreSheet
 import com.tokimusic.desktop.ui.components.NavCapsuleRow
 import com.tokimusic.desktop.ui.components.NavDest
-import com.tokimusic.desktop.ui.components.OverlayTitleHeader
+import com.tokimusic.desktop.ui.components.ShellHeader
 import com.tokimusic.desktop.ui.components.SongActionsSheet
 import com.tokimusic.desktop.ui.components.TokiDialog
 import com.tokimusic.desktop.ui.components.TokiGlassIconButton
+import com.tokimusic.desktop.ui.components.WindowControlsBare
 import com.tokimusic.desktop.ui.components.WindowControlsCapsule
 import com.tokimusic.desktop.ui.components.rememberCoverColors
 import com.tokimusic.desktop.ui.components.toggleWindowMaximized
@@ -64,7 +66,7 @@ import com.tokimusic.desktop.ui.screens.AlbumDetailScreen
 import com.tokimusic.desktop.ui.screens.ArtistScreen
 import com.tokimusic.desktop.ui.screens.HomeScreen
 import com.tokimusic.desktop.ui.screens.LibraryScreen
-import com.tokimusic.desktop.ui.screens.MineScreen
+import com.tokimusic.desktop.ui.screens.MinePanelOverlay
 import com.tokimusic.desktop.ui.screens.PlayerScreen
 import com.tokimusic.desktop.ui.screens.PlaylistDetailRoute
 import com.tokimusic.desktop.ui.theme.FredokaFamily
@@ -128,21 +130,10 @@ private fun prepareBundledLibVlc() {
  * the settings/stores) so a "won't start" report can be diagnosed from
  * that one file instead of guessed at.
  */
-private fun logStartupError(t: Throwable) {
-    runCatching {
-        val f = java.io.File(
-            System.getProperty("user.home"),
-            ".tokimusic-desktop/startup-error.log",
-        )
-        f.parentFile?.mkdirs()
-        f.appendText("---- ${java.time.LocalDateTime.now()} ----\n" + t.stackTraceToString() + "\n")
-    }
-}
-
 private fun installStartupErrorLogging() {
     val previous = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-        logStartupError(error)
+        CrashLog.record("uncaught on ${thread.name}", error)
         previous?.uncaughtException(thread, error)
     }
 }
@@ -152,7 +143,7 @@ fun main() {
     try {
         runApp()
     } catch (t: Throwable) {
-        logStartupError(t)
+        CrashLog.record("main", t)
         throw t
     }
 }
@@ -220,7 +211,9 @@ private fun FrameWindowScope.AppShell(
         val pad = LayoutMath.isPadLayout(maxWidth.value)
         val page = state.page
         val isSecondLevel = page is Page.PlaylistDetail || page is Page.ArtistDetail ||
-            page is Page.AlbumDetail || page == Page.LevelDetail
+            page is Page.AlbumDetail || page == Page.LevelDetail ||
+            page == Page.Search || page == Page.ListeningStats || page == Page.NeteaseReport ||
+            page is Page.QqArtistDetail
         // Android: an open Library section is also second level (nav
         // capsule hidden, back closes the section, avatar leaves the
         // header) — TokiMusicApp isSecondLevel includes librarySection.
@@ -234,7 +227,9 @@ private fun FrameWindowScope.AppShell(
         var topBarHeight by remember { mutableStateOf(0.dp) }
         var measuredChrome by remember { mutableStateOf(0.dp) }
         val density = LocalDensity.current
-        val topPadding = if (topBarHeight > 0.dp) topBarHeight else 64.dp
+        // 0148: the shell header is two rows now (56 brand + 64 title);
+        // the pre-measure default matches its composed height.
+        val topPadding = if (topBarHeight > 0.dp) topBarHeight else 120.dp
         val bottomPadding = measuredChrome + 16.dp
         // Home's floating title follows its sections (Android round 3 item 20).
         var homeSectionTitle by remember { mutableStateOf("Home") }
@@ -274,19 +269,15 @@ private fun FrameWindowScope.AppShell(
         // the desktop has no Toast facility, so the same wording is
         // presented as a TokiDialog (0141 NOTES difference list).
         var moreNotice by remember { mutableStateOf<String?>(null) }
+        // 启动检查更新的提示借道 moreNotice 的根层对话框呈现一次。
+        LaunchedEffect(state.launchUpdateNotice) {
+            state.launchUpdateNotice?.let {
+                moreNotice = it
+                state.consumeLaunchUpdateNotice()
+            }
+        }
 
         Box(Modifier.fillMaxSize()) {
-            // ---- window drag strip, Mine form (0143) ----
-            // Mine carries its own header inside MineScreen, so the strip
-            // goes UNDER the page: Mine's close chip stays hit-testable
-            // above it, while the header's empty space and title chip are
-            // not hit targets — presses there fall through to the strip
-            // and drag the window. (On header pages the strip must sit
-            // over the content instead; see below.)
-            if (page == Page.Mine) {
-                WindowDragStrip(windowState, Modifier.align(Alignment.TopCenter))
-            }
-
             // ---- content (full size; pages pad themselves) ----
             when (page) {
                 Page.Home -> HomeScreen(
@@ -308,7 +299,6 @@ private fun FrameWindowScope.AppShell(
                     topPadding = topPadding,
                     bottomPadding = bottomPadding,
                 )
-                Page.Mine -> MineScreen(state, pad)
                 Page.Player -> PlayerScreen(state, onShowMore = { showMore = true })
                 is Page.PlaylistDetail -> PlaylistDetailRoute(
                     state, page,
@@ -334,6 +324,27 @@ private fun FrameWindowScope.AppShell(
                     onTitle = { detailTitle = it },
                     onHeaderVisible = { detailHeaderVisible = it },
                 )
+                Page.Search -> com.tokimusic.desktop.ui.screens.SearchScreen(
+                    state,
+                    topPadding = topPadding,
+                    bottomPadding = bottomPadding,
+                )
+                Page.ListeningStats -> com.tokimusic.desktop.ui.screens.ListeningStatsScreen(
+                    state,
+                    topPadding = topPadding,
+                    bottomPadding = bottomPadding,
+                )
+                Page.NeteaseReport -> com.tokimusic.desktop.ui.screens.NeteaseReportScreen(
+                    state,
+                    topPadding = topPadding,
+                    bottomPadding = bottomPadding,
+                )
+                is Page.QqArtistDetail -> com.tokimusic.desktop.ui.screens.QqArtistScreen(
+                    state, page.mid,
+                    topPadding = topPadding,
+                    bottomPadding = bottomPadding,
+                    onTitle = { detailTitle = it },
+                )
             }
 
             // ---- window drag strip, header form (0143) ----
@@ -357,20 +368,25 @@ private fun FrameWindowScope.AppShell(
                     Page.Home -> homeSectionTitle
                     Page.Library -> state.librarySection?.title ?: libraryTitle
                     Page.LevelDetail -> "音乐等级"
+                    Page.Search -> "搜索"
+                    Page.ListeningStats -> "听歌统计"
+                    Page.NeteaseReport -> "听歌报告"
                     is Page.PlaylistDetail -> detailTitle
                     is Page.ArtistDetail -> detailTitle
                     is Page.AlbumDetail -> detailTitle
+                    is Page.QqArtistDetail -> detailTitle
                     else -> ""
                 }
                 val pageNameTitle = isTabPage && (pageTitle == "Home" || pageTitle == "Library")
-                // The header's own trailing action (avatar / favourite star
-                // / follow); the fused window-controls capsule (0143) is
-                // composed immediately to its right in the trailing slot.
+                // The brand row's own trailing action (avatar / favourite
+                // star / follow); the bare window controls (0148) sit
+                // immediately to its right in the same row. The avatar
+                // toggles the Mine dropdown panel (0148).
                 val headerAction: (@Composable () -> Unit)? = when {
                     isTabPage && !librarySectionOpen -> {
                         {
-                            Box(Modifier.clickable { state.openMine() }) {
-                                Avatar(state.settings.customAvatarPath.ifBlank { state.profile?.avatarUrl ?: "" }, 48)
+                            Box(Modifier.clickable { state.toggleMine() }) {
+                                Avatar(state.settings.customAvatarPath.ifBlank { state.profile?.avatarUrl ?: "" }, 40)
                             }
                         }
                     }
@@ -386,6 +402,46 @@ private fun FrameWindowScope.AppShell(
                                 strong = true,
                                 onClick = favAction.second,
                             )
+                        }
+                    }
+                    page == Page.Search && state.enabledOnlineSources().size >= 2 -> {
+                        // 搜索源选择器（Android SearchSourceButton 同位：
+                        // 顶栏右侧，≥2 个在线源开启时才出现）。桌面没有
+                        // 源品牌图标资源，用源名小胶囊呈现（视觉替换，
+                        // 见 NOTES）；点选后按原词在新源重搜。
+                        {
+                            androidx.compose.foundation.layout.Row(
+                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                            ) {
+                                state.enabledOnlineSources().forEach { source ->
+                                    val selected = state.searchSource == source
+                                    val label = when (source) {
+                                        com.tokimusic.desktop.data.MusicSource.NETEASE -> "网易云"
+                                        com.tokimusic.desktop.data.MusicSource.QQ -> "QQ"
+                                        com.tokimusic.desktop.data.MusicSource.YOUTUBEMUSIC -> "YouTube"
+                                        com.tokimusic.desktop.data.MusicSource.LOCAL -> "本地"
+                                    }
+                                    Box(
+                                        Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(percent = 50))
+                                            .background(
+                                                if (selected) androidx.compose.material3.MaterialTheme.colorScheme.primary
+                                                else androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer,
+                                            )
+                                            .clickable {
+                                                state.searchSource = source
+                                                state.search(state.searchQuery)
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    ) {
+                                        com.tokimusic.desktop.ui.components.TokiText(
+                                            label,
+                                            style = androidx.compose.material3.MaterialTheme.typography.labelLarge,
+                                            color = if (selected) androidx.compose.material3.MaterialTheme.colorScheme.onPrimary
+                                            else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     page is Page.ArtistDetail && artistFollowAction != null -> {
@@ -405,7 +461,7 @@ private fun FrameWindowScope.AppShell(
                     }
                     else -> null
                 }
-                OverlayTitleHeader(
+                ShellHeader(
                     title = pageTitle,
                     onBack = if (headerSecondLevel) {
                         {
@@ -423,7 +479,11 @@ private fun FrameWindowScope.AppShell(
                                     // by AppState.openArtist/openAlbum).
                                     is Page.ArtistDetail -> state.artistReturnPage
                                     is Page.AlbumDetail -> state.albumReturnPage
+                                    is Page.QqArtistDetail -> state.artistReturnPage
                                     Page.LevelDetail -> Page.Library
+                                    Page.Search -> state.searchReturnPage
+                                    Page.ListeningStats -> Page.Library
+                                    Page.NeteaseReport -> Page.Library
                                     else -> Page.Home
                                 }
                             }
@@ -432,24 +492,18 @@ private fun FrameWindowScope.AppShell(
                         null
                     },
                     onHeightMeasured = { topBarHeight = it },
-                    strong = true,
                     titleAlpha = if (isSecondLevel && !detailHeaderVisible) 0f else 1f,
                     titleOffsetY = if (isSecondLevel && !detailHeaderVisible) -8f else 0f,
                     titleSolidColor = if (headerSecondLevel) tokiPageColor() else null,
                     titleFontFamily = if (pageNameTitle) FredokaFamily else null,
                     titleFontWeight = if (pageNameTitle) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
                     titleBadge = if (page == Page.LevelDetail) "beta" else null,
-                    trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (headerAction != null) {
-                                headerAction()
-                                Spacer(Modifier.width(TokiSpace.md))
-                            }
-                            WindowControlsCapsule(
-                                windowState = windowState,
-                                onCloseRequest = onCloseRequest,
-                            )
-                        }
+                    trailing = headerAction,
+                    windowControls = {
+                        WindowControlsBare(
+                            windowState = windowState,
+                            onCloseRequest = onCloseRequest,
+                        )
                     },
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
@@ -469,23 +523,20 @@ private fun FrameWindowScope.AppShell(
             }
 
             // ---- fused window controls where there is no shell header (0143) ----
-            // Mine keeps its own header with the close chip at the top
-            // right; the capsule sits immediately to the chip's left
-            // (end = header padding 24 + chip 56 + gap 12), vertically
-            // centred in the 64dp header band (top = (64 - 48) / 2 = 8).
-            // The Player has no header at all; the capsule takes the
-            // header's own spot (top right, 24dp end). On both pages the
-            // capsule doubles as a drag handle (DraggableWindowControls).
-            if (page == Page.Mine) {
-                Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 92.dp)) {
-                    DraggableWindowControls(windowState, onCloseRequest)
-                }
-            }
+            // The Player has no header at all; the 0143 capsule takes the
+            // header's own spot (top right, 24dp end) and doubles as a
+            // drag handle (DraggableWindowControls). (Mine is a dropdown
+            // panel since 0148 and needs no capsule of its own.)
             if (page == Page.Player) {
                 Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = TokiSpace.xl)) {
                     DraggableWindowControls(windowState, onCloseRequest)
                 }
             }
+
+            // ---- Mine dropdown panel (0148): the avatar in the brand
+            // row pulls this panel down under itself; the panel IS the
+            // Mine page (settings sub-pages navigate inside it). ----
+            MinePanelOverlay(state)
 
             // ---- MiniPlayer Pro (root layer, Android 0127 item 12) ----
             if (showMiniPro && currentSong != null) {
@@ -662,7 +713,7 @@ private fun BottomChrome(
                                         NavDest.Library -> Page.Library
                                     }
                                 },
-                                onSearch = { /* Search page: its own batch (0141 NOTES). */ },
+                                onSearch = { state.openSearch() },
                             )
                         }
                     }
@@ -688,7 +739,7 @@ private fun BottomChrome(
                             NavDest.Library -> Page.Library
                         }
                     },
-                    onSearch = { /* Search page: its own batch (0141 NOTES). */ },
+                    onSearch = { state.openSearch() },
                 )
             }
         }
