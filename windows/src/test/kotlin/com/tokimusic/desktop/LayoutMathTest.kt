@@ -17,6 +17,19 @@ class LayoutMathTest {
         assertTrue(LayoutMath.isPadLayout(1100f))
     }
 
+    @Test fun windowMinimumSizeAndClamp() {
+        // 0143 item 1: the long-documented 640x480 floor, now enforced as
+        // the AWT minimum size; clampWindowSizeDp is its pure form.
+        assertEquals(640f, LayoutMath.MIN_WINDOW_WIDTH_DP)
+        assertEquals(480f, LayoutMath.MIN_WINDOW_HEIGHT_DP)
+        assertEquals(640f to 480f, LayoutMath.clampWindowSizeDp(320f, 200f))
+        assertEquals(640f to 900f, LayoutMath.clampWindowSizeDp(500f, 900f))
+        assertEquals(1100f to 760f, LayoutMath.clampWindowSizeDp(1100f, 760f))
+        // The floor is a Compact width: the smallest allowed window must
+        // not silently classify as Pad.
+        assertEquals(WindowLayoutClass.Compact, LayoutMath.classify(LayoutMath.MIN_WINDOW_WIDTH_DP))
+    }
+
     @Test fun coverColumnsAndCellClamp() {
         // Android GridCellMath expectations: columns by the 128 minimum, cell clamped at 200.
         assertEquals(8, LayoutMath.coverColumns(1232f))
