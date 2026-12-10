@@ -1,12 +1,13 @@
 package com.tokimusic.app.ui.player
 
-import android.content.Context
-import android.media.AudioManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.LinearEasing
@@ -79,7 +80,7 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -118,6 +119,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -125,6 +128,9 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -149,7 +155,10 @@ import com.tokimusic.app.player.queueModeSegment
 import com.tokimusic.app.player.queueRowState
 import com.tokimusic.app.player.QueueRowState
 import com.tokimusic.app.ui.AppViewModel
+import com.tokimusic.app.ui.components.HeroMotion
 import com.tokimusic.app.ui.components.SegmentPosition
+import com.tokimusic.app.ui.components.lerpRect
+import com.tokimusic.app.ui.components.relativeTo
 import com.tokimusic.app.ui.components.SongRow
 import com.tokimusic.app.ui.components.ArtistTapTarget
 import com.tokimusic.app.ui.components.SourceIcon
@@ -171,6 +180,7 @@ import com.tokimusic.app.ui.theme.TokiScrollChipBackdrop
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
@@ -209,8 +219,22 @@ fun miniPlayerLyricText(lines: List<LyricLine>, positionMs: Long, fallbackTitle:
  */
 internal const val MINI_PRO_LONG_PRESS_MS = 1_500L
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun MiniPlayer(state: PlayerState, vm: AppViewModel, onOpen: () -> Unit, glass: Modifier = Modifier, coverColors: CoverColors? = null, onProTrigger: () -> Unit = {}) {
+fun MiniPlayer(
+    state: PlayerState,
+    vm: AppViewModel,
+    onOpen: () -> Unit,
+    glass: Modifier = Modifier,
+    coverColors: CoverColors? = null,
+    onProTrigger: () -> Unit = {},
+    // 本轮（0144）T1：根层共享转场作用域（TokiMusicApp 经 BottomChrome
+    // 传入，手机形态才传）——迷你封面成为播放器大封面的 sharedElement
+    // 起点（HeroMotion.NOW_PLAYING_COVER_KEY），打开/关闭播放器时封面
+    // 本体在两处之间飞行（实测规格见 HeroMotion）。不传时无共享转场。
+    heroSharedScope: SharedTransitionScope? = null,
+    heroVisibilityScope: AnimatedVisibilityScope? = null,
+) {
     val song = state.current ?: return
     var pos by remember { mutableLongStateOf(0L) }
     // 0.1.13 第 3 项（发热）：暂停时把 500ms 轮询降到 2000ms（暂停态
@@ -333,7 +357,23 @@ fun MiniPlayer(state: PlayerState, vm: AppViewModel, onOpen: () -> Unit, glass: 
                 // 0.1.21 第 3 项：封面再往右挪一点——offset x +4dp（仅
                 // 视觉位移，不动 Row 布局与歌名/按钮位置）；封面竖直中
                 // 线随之从 34dp 移到 38dp，进度条两端跟着改（见下）。
-                AsyncImage(song.picUrl, song.name, Modifier.size(50.dp).offset(x = 4.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
+                // 本轮（0144）T1：封面改包一层等尺寸 Box 承载共享元素
+                // 修饰符（offset 仍在最外层、几何与原来一字不变，clip
+                // 移到 Box 上、图片 matchParentSize 铺满，视觉不变）。
+                val miniCoverShared = if (heroSharedScope != null && heroVisibilityScope != null) {
+                    with(heroSharedScope) {
+                        Modifier.sharedElement(
+                            sharedContentState = rememberSharedContentState(key = HeroMotion.NOW_PLAYING_COVER_KEY),
+                            animatedVisibilityScope = heroVisibilityScope,
+                            boundsTransform = HeroMotion.PlayerCoverBounds,
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+                Box(Modifier.offset(x = 4.dp).then(miniCoverShared).size(50.dp).clip(RoundedCornerShape(14.dp))) {
+                    AsyncImage(song.picUrl, song.name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                }
                 Column(Modifier.weight(1f)) {
                     // 本轮（0127）第 11 条：第一行 = 实时歌词行（无歌词
                     // 回退歌名，见 miniPlayerLyricText），长行走跑马灯；
@@ -581,9 +621,23 @@ fun MiniPlayerPro(vm: AppViewModel, coverColors: CoverColors, onClose: () -> Uni
  */
 private enum class PlayerView { Cover, Lyrics, Queue }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalAnimationApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalAnimationApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
-fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, coverColors: CoverColors, onOpenArtist: (Long) -> Unit = {}, onOpenQqArtist: (String) -> Unit = {}, pad: Boolean = false, onShowMore: () -> Unit = {}) {
+fun PlayerScreen(
+    vm: AppViewModel,
+    onBack: () -> Unit,
+    hazeState: HazeState,
+    coverColors: CoverColors,
+    onOpenArtist: (Long) -> Unit = {},
+    onOpenQqArtist: (String) -> Unit = {},
+    pad: Boolean = false,
+    onShowMore: () -> Unit = {},
+    // 本轮（0144）T1：根层共享转场作用域（TokiMusicApp 传入）——大封面
+    // 与 MiniPlayer 迷你封面以同一键共享（HeroMotion），打开/关闭播放
+    // 器时封面本体飞行；不传（Pad 等）时无共享转场。
+    heroSharedScope: SharedTransitionScope? = null,
+    heroVisibilityScope: AnimatedVisibilityScope? = null,
+) {
     val state by vm.player.state.collectAsState()
     val playMode by vm.player.playMode.collectAsState()
     val lyrics by vm.lyrics.collectAsState()
@@ -600,6 +654,9 @@ fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, cov
     // 第五轮第 17 项：沉浸式歌词——隐藏整个控制区、仅留歌词（双击进，
     // 见第 22 项）。仅在歌词视图有意义，切回封面或切歌时复位。
     var immersiveLyrics by rememberSaveable { mutableStateOf(false) }
+    // 本轮（0146）：一起听面板开关（本页自持，面板内容在
+    // ListenTogetherPanel；根 Box 末尾渲染，Pad 走停靠形态）。
+    var showListenTogether by remember { mutableStateOf(false) }
     val context = LocalContext.current
     LaunchedEffect(state.index) {
         song?.let { vm.loadLyrics(it) }
@@ -627,6 +684,19 @@ fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, cov
     val playLabel = if (state.isPlaying) stringResource(R.string.common_pause) else stringResource(R.string.common_play)
     val liked = song.id in likedIds
     val scheme = MaterialTheme.motionScheme
+    // 本轮（0144）T1：大封面的共享元素修饰符（作用域齐备才挂；Pad 的
+    // PlayerCoverArt 调用不传这份修饰符，保持原样）。
+    val playerCoverShared = if (heroSharedScope != null && heroVisibilityScope != null) {
+        with(heroSharedScope) {
+            Modifier.sharedElement(
+                sharedContentState = rememberSharedContentState(key = HeroMotion.NOW_PLAYING_COVER_KEY),
+                animatedVisibilityScope = heroVisibilityScope,
+                boundsTransform = HeroMotion.PlayerCoverBounds,
+            )
+        }
+    } else {
+        Modifier
+    }
     // 背景是封面取色的暖渐变（不是模糊封面 + 黑罩）。取色由
     // TokiMusicApp 传入（第三轮第 21 项：外层满屏 Box 共用同一份取色）。
     // 第 12 项：播放器页文字与按钮底色全部跟随封面取色。
@@ -745,12 +815,59 @@ fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, cov
             onLongPressSong = { vm.openSongActions(it) },
         )
     }
+    // 本轮（0144）T2：封面 ↔ 歌词/队列的形态变形——自研 bounds 飞行。
+    // 不复用官方共享元素有两条原因：① 0.1.13 第 13 项删掉的正是官方
+    // 共享元素在这条路径上的实现（飞行闪烁）；② 大封面在本轮同时是
+    // T1 的跨页共享元素，一个元素只能挂一个共享身份。故本段在本页内
+    // 自研：playerView 在 Cover 与非 Cover 间切换时，把量到的大封面 /
+    // 标题行迷你封面边界（以播放器根 Box 为原点）之间用覆盖层画一张
+    // 封面飞过去（350ms，实测规格见 HeroMotion），飞行期间两处真封面
+    // 都隐形，圆角借现有的 coverCorner 动画（20↔12dp 同步插值）。
+    // 仅手机形态；Pad 分栏（封面常驻左列）保持现状、无飞行。
+    var playerRootTopLeft by remember { mutableStateOf(Offset.Zero) }
+    var bigCoverRect by remember { mutableStateOf<Rect?>(null) }
+    var miniCoverRect by remember { mutableStateOf<Rect?>(null) }
+    val coverFlight = remember { Animatable(1f) }
+    var flightFromRect by remember { mutableStateOf<Rect?>(null) }
+    var flightToRect by remember { mutableStateOf<Rect?>(null) }
+    var coverFlightActive by remember { mutableStateOf(false) }
+    var prevPlayerView by remember { mutableStateOf(playerView) }
+    LaunchedEffect(playerView) {
+        val prev = prevPlayerView
+        prevPlayerView = playerView
+        if (pad || prev == playerView) return@LaunchedEffect
+        // 只处理 Cover ↔ 非 Cover；歌词 ↔ 队列之间不飞（仍走原淡入淡出）。
+        if (prev != PlayerView.Cover && playerView != PlayerView.Cover) return@LaunchedEffect
+        val fromRect = if (prev == PlayerView.Cover) bigCoverRect else miniCoverRect
+        // 目标边界随新视图刚组合、可能还没量到：短等一会儿；量不到就
+        // 放弃本趟飞行、回退到原有的淡入淡出 + 缩放过渡（不阻塞切换）。
+        val toRect = if (playerView == PlayerView.Cover) {
+            bigCoverRect
+        } else {
+            withTimeoutOrNull(150) {
+                snapshotFlow { miniCoverRect }.first { it != null }
+            }
+        }
+        if (fromRect == null || toRect == null) return@LaunchedEffect
+        flightFromRect = fromRect
+        flightToRect = toRect
+        try {
+            coverFlightActive = true
+            coverFlight.snapTo(0f)
+            coverFlight.animateTo(1f, tween(HeroMotion.COVER_MORPH_MS, easing = HeroMotion.DismissEasing))
+        } finally {
+            coverFlightActive = false
+        }
+    }
     // 0.1.13 第 13 项：共享元素过渡已删——封面↔歌词切换时封面
     // 飞向左下迷你封面的共享元素飞行是闪烁的来源；改走显式淡入
     // 淡出 + 缩放（大封面退出淡出 + 缩到 0.94，迷你条淡入 + 从
-    // 0.94 放大，见标题行的 AnimatedContent）。
+    // 0.94 放大，见标题行的 AnimatedContent）。本轮（0144）T2 的
+    // 自研飞行叠加在这套过渡之上：真封面隐形期间由覆盖层封面接管
+    // 视觉（见根 Box 末尾的飞行覆盖层），其余元素仍走原过渡。
     Box(
         Modifier.fillMaxSize()
+            .onGloballyPositioned { playerRootTopLeft = it.positionInRoot() }
             .clickable(interactionSource = blankBack, indication = null) { onBack() },
     ) {
         Box(Modifier.fillMaxSize().background(coverColors.toBrush()).onSizeChanged { panelHeightPx = it.height })
@@ -801,6 +918,7 @@ fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, cov
                                 onPlayerViewChange = { playerView = it },
                                 openPlayerArtist = openPlayerArtist,
                                 onShowMore = onShowMore,
+                                onListenTogether = { showListenTogether = true },
                                 pos = pos,
                                 onSeekCommitted = { pos = it },
                             )
@@ -885,10 +1003,15 @@ fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, cov
                         queuePane()
                     } else {
                         // 第五轮第 21 项：点封面进歌词视图（轻微缩放反馈、无水波纹）。
+                        // 本轮（0144）：T1 共享元素修饰符 + T2 飞行接线
+                        //（边界回报 / 飞行期间隐形）。
                         PlayerCoverArt(
                             song, coverCorner,
                             onClick = { playerView = PlayerView.Lyrics },
                             modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                            sharedCoverModifier = playerCoverShared,
+                            coverHidden = coverFlightActive,
+                            onCoverBounds = { raw -> bigCoverRect = raw.relativeTo(playerRootTopLeft) },
                         )
                     }
                 }
@@ -916,11 +1039,48 @@ fun PlayerScreen(vm: AppViewModel, onBack: () -> Unit, hazeState: HazeState, cov
                     onPlayerViewChange = { playerView = it },
                     openPlayerArtist = openPlayerArtist,
                     onShowMore = onShowMore,
+                    onListenTogether = { showListenTogether = true },
                     pos = pos,
                     onSeekCommitted = { pos = it },
+                    // 本轮（0144）T2：迷你封面的飞行接线（边界回报 /
+                    // 飞行期间隐形）；Pad 分支的调用不传，保持原样。
+                    miniCoverHidden = coverFlightActive,
+                    onMiniCoverBounds = { raw -> miniCoverRect = raw.relativeTo(playerRootTopLeft) },
                 )
             }
         }
+        }
+        // 本轮（0144）T2 飞行覆盖层：根 Box 末尾（控制区之上）。飞行
+        // 进行时才存在；位置/尺寸 = 大封面与迷你封面边界的插值
+        // （px 按本机密度换 dp），圆角跟 coverCorner（20↔12dp 与
+        // 视图切换同步插值），深色垫底与 PlayerCoverArt 同款（白边
+        // 修复）。不接手势（无 pointerInput），点按穿透到下层。
+        if (!pad && coverFlightActive) {
+            val flightFrom = flightFromRect
+            val flightTo = flightToRect
+            if (flightFrom != null && flightTo != null) {
+                val r = lerpRect(flightFrom, flightTo, coverFlight.value)
+                Box(
+                    Modifier.offset { IntOffset(r.left.roundToInt(), r.top.roundToInt()) }
+                        .size(with(density) { r.width.toDp() }, with(density) { r.height.toDp() })
+                        .clip(RoundedCornerShape(coverCorner))
+                        .background(Color.Black.copy(alpha = 0.3f)),
+                ) {
+                    AsyncImage(song.picUrl, song.name, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                }
+            }
+        }
+        // 本轮（0146）：一起听面板渲染在根 Box 末尾（Pad 停靠形态
+        // 需要满屏父级）。外层再套一个点击屏蔽 Box：根布局的空白
+        // 点击是「返回」，面板开着时不能让点面板的空白处触发返回
+        // （停靠形态的遮罩点击由面板自己处理关闭）。
+        if (showListenTogether) {
+            Box(
+                Modifier.fillMaxSize()
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+            ) {
+                ListenTogetherPanel(vm, pad) { showListenTogether = false }
+            }
         }
     }
 }
@@ -965,7 +1125,18 @@ internal fun padPlayerCoverWidthDp(leftColumnInnerWidthDp: Float): Float =
  * 同 pressScale 按压反馈；点按动作由调用方传入。
  */
 @Composable
-private fun PlayerCoverArt(song: Song, coverCorner: Dp, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun PlayerCoverArt(
+    song: Song,
+    coverCorner: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    // 本轮（0144）：T1 共享元素修饰符（手机版由 PlayerScreen 按根层
+    // 作用域算好传入，Pad 不传）；T2 飞行接线——飞行期间隐形
+    // （coverHidden）与边界回报（onCoverBounds，窗口坐标 px）。
+    sharedCoverModifier: Modifier = Modifier,
+    coverHidden: Boolean = false,
+    onCoverBounds: ((Rect) -> Unit)? = null,
+) {
     // 第五轮第 21 项：封面点按的独立按压源（与控制区 shield 分开，避免
     // 按播放键时封面也跟着缩放）。
     val coverPress = remember { MutableInteractionSource() }
@@ -978,10 +1149,19 @@ private fun PlayerCoverArt(song: Song, coverCorner: Dp, onClick: () -> Unit, mod
         // 深色底让边缘像素向深色过渡，白边消失（待真机验）。
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f)
+                .then(sharedCoverModifier)
+                .then(if (coverHidden) Modifier.alpha(0f) else Modifier)
                 .shadow(24.dp, RoundedCornerShape(coverCorner), clip = false)
                 .background(Color.Black.copy(alpha = 0.3f), RoundedCornerShape(coverCorner))
                 .clip(RoundedCornerShape(coverCorner))
-                .pressScale(coverPress),
+                .pressScale(coverPress)
+                .then(
+                    if (onCoverBounds != null) {
+                        Modifier.onGloballyPositioned { onCoverBounds(it.boundsInRoot()) }
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             AsyncImage(
                 song.picUrl,
@@ -1015,11 +1195,16 @@ private fun PlayerControlCluster(
     onPlayerViewChange: (PlayerView) -> Unit,
     openPlayerArtist: (Long) -> Unit,
     onShowMore: () -> Unit,
+    // 本轮（0146）：一起听面板开关（面板状态在 PlayerScreen）。
+    onListenTogether: () -> Unit = {},
     pos: Long,
     onSeekCommitted: (Long) -> Unit,
+    // 本轮（0144）T2：标题行迷你封面的飞行接线（手机版由 PlayerScreen
+    // 传入）——飞行期间隐形 + 边界回报（窗口坐标 px）；默认关（Pad）。
+    miniCoverHidden: Boolean = false,
+    onMiniCoverBounds: ((Rect) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.motionScheme
-    val context = LocalContext.current
     val shield = remember { MutableInteractionSource() }
     // 第 13 项：播放键圆角随播放态做动画——播放时全圆角胶囊，暂停时 28dp。
     val playCorner by animateDpAsState(
@@ -1049,11 +1234,22 @@ private fun PlayerControlCluster(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // 第五轮第 20(a) 项：迷你封面（现有位置，不新增元素）；
                 // 第 21 项：点它回封面视图。
+                // 本轮（0144）T2：飞行期间隐形 + 边界回报（接线在
+                // PlayerScreen；Pad 不传、行为不变）。
                 AsyncImage(
                     song.picUrl,
                     song.name,
-                    Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onPlayerViewChange(PlayerView.Cover) },
+                    Modifier.size(48.dp)
+                        .then(if (miniCoverHidden) Modifier.alpha(0f) else Modifier)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onPlayerViewChange(PlayerView.Cover) }
+                        .then(
+                            if (onMiniCoverBounds != null) {
+                                Modifier.onGloballyPositioned { onMiniCoverBounds(it.boundsInRoot()) }
+                            } else {
+                                Modifier
+                            },
+                        ),
                     contentScale = ContentScale.Crop,
                 )
                 Spacer(Modifier.width(12.dp))
@@ -1184,6 +1380,12 @@ private fun PlayerControlCluster(
         // 0.1.13 第 14 项：底部三钮去掉选中态圆形底（0.1.12
         // 刚加的选中底去掉，三个钮永远只有图标，无背景）；
         // 声音钮点一下弹安卓原生音量面板（0.1.11 做法不变）。
+        // 本轮（0146）：中间钮由「声音」换成「一起听」，原声音钮
+        // 就此下线（原生音量面板入口不再有）。在房时图标着主色；
+        // 不在房且当前歌曲非 NeteaseMusic 源时，点按只提示源门禁、
+        // 不开面板、不发请求。
+        val ltState by vm.listenTogetherState.collectAsState()
+        val ltGateMessage = stringResource(R.string.msg_listen_together_netease_only)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1194,10 +1396,17 @@ private fun PlayerControlCluster(
                     bgColor = Color.Transparent,
                 ) { onPlayerViewChange(if (playerView == PlayerView.Lyrics) PlayerView.Cover else PlayerView.Lyrics) }
             }
-            TokiLongPressLabel(stringResource(R.string.player_volume)) {
-                CircleArtButton(Icons.Rounded.VolumeUp, onCover, bgColor = Color.Transparent) {
-                    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                    audioManager?.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+            TokiLongPressLabel(stringResource(R.string.player_listen_together)) {
+                CircleArtButton(
+                    Icons.Rounded.Groups,
+                    if (ltState.inRoom) MaterialTheme.colorScheme.primary else onCover,
+                    bgColor = Color.Transparent,
+                ) {
+                    if (!ltState.inRoom && song.source != MusicSource.NETEASE) {
+                        vm.showMessage(ltGateMessage)
+                    } else {
+                        onListenTogether()
+                    }
                 }
             }
             TokiLongPressLabel(stringResource(R.string.player_queue_label)) {

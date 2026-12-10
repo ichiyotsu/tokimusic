@@ -727,6 +727,102 @@ class NeteaseClient(
         ).body
         return LyricPayload(null, o.optJSONObject("lrc")?.optString("lyric"), o.optJSONObject("tlyric")?.optString("lyric"), o.optJSONObject("romalrc")?.optString("lyric"))
     }
+
+    // 一起听（本轮 0146）：上游 module/listentogether_* 逐个核对——
+    // status 模块显式 weapi，其余模块未指定 crypto，上游 request.js
+    // 默认走 eapi（APP_CONF.encrypt）。参数与取值见 ListenTogether.kt
+    // 的协议注释与官方主机参考页 listen_together_host.html。
+
+    /** 一起听接口的 code!=200 一律如实抛错（带服务端 message），不吞。 */
+    private fun requireLtOk(body: JSONObject) {
+        val code = body.optInt("code", 0)
+        if (code != 200) {
+            throw ApiException(
+                ApiErrorKind.Unknown, apiCode = code,
+                message = body.optString("message").takeIf { it.isNotBlank() }
+                    ?: AppStrings.getOrFallback(R.string.err_request_failed, "请求失败，请重试"),
+            )
+        }
+    }
+
+    override suspend fun listenTogetherCreate(): String {
+        val body = post("/api/listen/together/room/create", obj("refer" to "songplay_more"), Crypto.EAPI).body
+        requireLtOk(body)
+        return parseLtCreatedRoomId(body)
+            ?: throw ApiException(ApiErrorKind.Unknown, message = AppStrings.getOrFallback(R.string.err_netease_unparsable, "网易返回了无法解析的内容"))
+    }
+
+    override suspend fun listenTogetherStatus(): LtStatus =
+        parseLtStatus(post("/api/listen/together/status/get", obj(), Crypto.WEAPI).body)
+
+    override suspend fun listenTogetherRoomCheck(roomId: String): LtRoomCheck =
+        parseLtRoomCheck(post("/api/listen/together/room/check", obj("roomId" to roomId), Crypto.EAPI).body)
+
+    override suspend fun listenTogetherAccept(roomId: String, inviterId: Long) {
+        val body = post(
+            "/api/listen/together/play/invitation/accept",
+            obj("refer" to "inbox_invite", "roomId" to roomId, "inviterId" to inviterId),
+            Crypto.EAPI,
+        ).body
+        requireLtOk(body)
+    }
+
+    override suspend fun listenTogetherEnd(roomId: String): Boolean {
+        val body = post("/api/listen/together/end/v2", obj("roomId" to roomId), Crypto.EAPI).body
+        return parseLtEndSuccess(body)
+    }
+
+    override suspend fun listenTogetherHeartbeat(roomId: String, songId: Long, playing: Boolean, progressMs: Long) {
+        post(
+            "/api/listen/together/heartbeat",
+            obj(
+                "roomId" to roomId, "songId" to songId,
+                "playStatus" to if (playing) LT_PLAY_STATUS_PLAY else LT_PLAY_STATUS_PAUSE,
+                "progress" to progressMs,
+            ),
+            Crypto.EAPI,
+        )
+    }
+
+    override suspend fun listenTogetherPlayCommand(roomId: String, commandType: String, playing: Boolean, progressMs: Long, formerSongId: String, targetSongId: Long, clientSeq: Long) {
+        // 上游模块：commandInfo 是 JSON 字符串；字段与取值照参考页
+        // playCommand（formerSongId 字符串、targetSongId 数字）。
+        val commandInfo = JSONObject()
+            .put("commandType", commandType)
+            .put("progress", progressMs)
+            .put("playStatus", if (playing) LT_PLAY_STATUS_PLAY else LT_PLAY_STATUS_PAUSE)
+            .put("formerSongId", formerSongId)
+            .put("targetSongId", targetSongId)
+            .put("clientSeq", clientSeq)
+            .toString()
+        post(
+            "/api/listen/together/play/command/report",
+            obj("roomId" to roomId, "commandInfo" to commandInfo),
+            Crypto.EAPI,
+        )
+    }
+
+    override suspend fun listenTogetherSyncList(roomId: String, userId: Long, version: Long, displayIds: List<Long>) {
+        // 上游模块对 randomList/displayList 做 split(',')，故 playlistParam
+        // 里两个列表都是字符串 id 数组；参考页 loadPlaylist 两列同值。
+        val ids = JSONArray().apply { displayIds.forEach { put(it.toString()) } }
+        val playlistParam = JSONObject()
+            .put("commandType", LT_SYNC_CMD_REPLACE)
+            .put("version", JSONArray().put(JSONObject().put("userId", userId).put("version", version)))
+            .put("anchorSongId", "")
+            .put("anchorPosition", -1)
+            .put("randomList", ids)
+            .put("displayList", ids)
+            .toString()
+        post(
+            "/api/listen/together/sync/list/command/report",
+            obj("roomId" to roomId, "playlistParam" to playlistParam),
+            Crypto.EAPI,
+        )
+    }
+
+    override suspend fun listenTogetherSyncPlaylist(roomId: String): List<Long> =
+        parseLtSyncPlaylist(post("/api/listen/together/sync/playlist/get", obj("roomId" to roomId), Crypto.EAPI).body)
 }
 
 /**

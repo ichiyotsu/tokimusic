@@ -1183,6 +1183,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun consumeMessage() { _userMessage.value = null }
     /** Sixth round, batch 2: UI-triggered user messages (e.g. "QQ 歌手详情暂不支持"). */
     fun showMessage(text: String) { _userMessage.value = text }
+    // 本轮（0146）：一起听会话（仅 NeteaseMusic 源）。控制器只叠加在
+    // 播放器之上（读状态 + toggle/seekTo + 经 play() 切歌），关房即脱离。
+    val listenTogether = com.tokimusic.app.player.ListenTogetherController(
+        scope = viewModelScope,
+        api = api,
+        player = player,
+        myUid = { _profile.value?.uid },
+        playSongs = { songs, index -> play(songs, index) },
+        showMessage = { showMessage(it) },
+    )
+    val listenTogetherState = listenTogether.state
+
+    override fun onCleared() {
+        listenTogether.release()
+        super.onCleared()
+    }
     // 第 6 项：长按歌曲的底部弹窗。context 带当前歌单（没有就是 null）；
     // 删歌只在自己的歌单里出现，歌单详情页靠 playlistVersion 刷新。
     private val _songActions = MutableStateFlow<SongActionsContext?>(null); val songActions: StateFlow<SongActionsContext?> = _songActions
@@ -1399,10 +1415,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 0.1.13 第 4 项：登录态只看凭证——资料拉取失败也不把已登录
         // 打回未登录（开关与已登录显示不依赖这次拉取）。
         _qqLoggedIn.value = store.qqMusicId.isNotBlank()
-        if (p == null) {
-            _qqProfile.value = null; _qqAuthState.value = AuthState.LoggedOut
-        } else {
+        if (p != null) {
             _qqProfile.value = p; _qqAuthState.value = AuthState.LoggedIn
+            return@launch
+        }
+        _qqProfile.value = null
+        // 0147：资料拉不到再分两种——服务端明确判死（credentialDead
+        // 读业务码，网络失败返回 null 定不了性）：判死先自动刷新
+        // 一次自愈，刷新成功重拉资料；救不回来标 Expired（用户在
+        // 播放时也会撞到同口径提示）。定不了性维持 0.1.13 口径
+        // （LoggedOut 态、已登录显示不变），不误杀弱网用户。
+        val dead = if (store.qqMusicId.isNotBlank()) {
+            runCatching { qqClient.credentialDead() }.getOrNull()
+        } else {
+            null
+        }
+        _qqAuthState.value = if (dead == true) {
+            if (runCatching { qqClient.refreshCredential() }.getOrDefault(false)) {
+                val healed = runCatching { qqClient.getLoginUserInfo() }.getOrNull()
+                if (healed != null) {
+                    _qqProfile.value = healed
+                    AuthState.LoggedIn
+                } else {
+                    AuthState.Expired
+                }
+            } else {
+                AuthState.Expired
+            }
+        } else {
+            AuthState.LoggedOut
         }
     }
 
@@ -1650,7 +1691,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 播放同口径拦下，计入下载失败数）。
         MusicSource.NETEASE -> runCatching { api.songUrl(song.id) }.getOrNull()
             ?.takeIf { !it.isTrial }?.url?.takeIf { it.isNotBlank() }
-        MusicSource.QQ -> (runCatching { qqClient.songUrl(song.sourceId, store.audioQuality) }.getOrNull() as? QqSongUrlResult.Url)?.url
+        MusicSource.QQ -> (runCatching { qqClient.songUrl(song.sourceId, store.audioQuality, song.mediaMid) }.getOrNull() as? QqSongUrlResult.Url)?.url
         MusicSource.YOUTUBEMUSIC -> (runCatching { ytClient.songUrl(song.sourceId) }.getOrNull() as? com.tokimusic.app.data.api.YtSongUrlResult.Url)?.url
         MusicSource.LOCAL -> null
     }
@@ -1987,10 +2028,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _userMessage.value = AppStrings.getOrFallback(R.string.msg_login_qq_first, "请先登录 QQMusic"); return null
             }
             return try {
-                when (val r = qqClient.songUrl(song.sourceId, store.audioQuality)) {
+                when (val r = qqClient.songUrl(song.sourceId, store.audioQuality, song.mediaMid)) {
                     is QqSongUrlResult.Url -> r.url
                     QqSongUrlResult.NotLoggedIn -> { _userMessage.value = AppStrings.getOrFallback(R.string.msg_login_qq_first, "请先登录 QQMusic"); null }
                     QqSongUrlResult.NoPermission -> { _userMessage.value = AppStrings.getOrFallback(R.string.msg_qq_no_permission, "QQMusic 暂无这首歌的播放权限（可能需要登录或 VIP）"); null }
+                    // 0147：凭证被服务端判死且自动刷新没救回来——如实
+                    // 报「登录已过期」并把 QQ 登录态标成 Expired，不再
+                    // 误报成单曲无版权（旧映射把鉴权码吞进 Unavailable）。
+                    QqSongUrlResult.CredentialExpired -> {
+                        _qqAuthState.value = AuthState.Expired
+                        _userMessage.value = AppStrings.getOrFallback(R.string.msg_qq_login_expired, "QQ 登录已过期，请重新登录 QQMusic"); null
+                    }
                     is QqSongUrlResult.Unavailable -> { _userMessage.value = AppStrings.getOrFallback(R.string.msg_no_play_url, "这首歌暂无播放地址（可能无版权或需 VIP）"); null }
                 }
             } catch (e: ApiException) {
@@ -2053,7 +2101,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // 绝不联网取址。
         if (songBlockedLabel(song) != null) return null
         return when (song.source) {
-            MusicSource.QQ -> (runCatching { qqClient.songUrl(song.sourceId, store.audioQuality) }.getOrNull() as? QqSongUrlResult.Url)?.url
+            MusicSource.QQ -> (runCatching { qqClient.songUrl(song.sourceId, store.audioQuality, song.mediaMid) }.getOrNull() as? QqSongUrlResult.Url)?.url
             // 本轮（0132）第 1 条：队列懒加载同样拦试听——旧实现只取
             // .url，试听片段被当整首歌塞进队列，播几秒流结束自动切
             // 下一首（用户报的 bug 主路径）。试听返回 null，播放器走

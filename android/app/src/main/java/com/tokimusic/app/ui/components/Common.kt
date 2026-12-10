@@ -1,6 +1,9 @@
 package com.tokimusic.app.ui.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -292,7 +295,31 @@ fun resolveArtistTap(
         if (trailingAction != null) { Spacer(Modifier.width(12.dp)); trailingAction() }
     }
 }
-@Composable fun PlaylistCard(playlist: Playlist, showSourceBadge: Boolean = false, cardWidth: Dp = 140.dp, onClick: () -> Unit) {
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable fun PlaylistCard(
+    playlist: Playlist,
+    showSourceBadge: Boolean = false,
+    cardWidth: Dp = 140.dp,
+    // 本轮（0144）T3：首页主路径的共享边界来源——调用方（主页）把根层
+    // SharedTransitionScope 与本页 AnimatedContentScope 传进来时，整张卡
+    // 成为歌单详情页的 sharedBounds 起点（详情页从卡片边界整页扩张到
+    // 全屏，见 HeroMotion）；不传（搜索页等）时行为与之前完全一致。
+    heroSharedScope: SharedTransitionScope? = null,
+    heroVisibilityScope: AnimatedVisibilityScope? = null,
+    onClick: () -> Unit,
+) {
+    val heroModifier = if (heroSharedScope != null && heroVisibilityScope != null) {
+        with(heroSharedScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(key = HeroMotion.playlistCoverKey(playlist.id)),
+                animatedVisibilityScope = heroVisibilityScope,
+                boundsTransform = HeroMotion.PlaylistBounds,
+                resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(),
+            )
+        }
+    } else {
+        Modifier
+    }
     // 本轮（0132）第 13 条：卡片总高预算 = 封面 140 + 间隔 8 + 标题
     // bodyMedium 两行 48 + 首数 bodySmall 一行 20 = 216dp。放进固定
     // 行高网格时，网格行高必须 ≥216（主页推荐歌单网格曾按 204/行
@@ -307,7 +334,7 @@ fun resolveArtistTap(
     // 0.1.17 第 2 项：标题与首数用 CJK-Bold-first 的 CjkBoldFamily——
     // InterFamily 里 Inter 条目排在 CJK 之前，Bold 请求永远解析成 Inter，
     // CJK 静态 Bold 文件从未被选中，日文假名只剩合成假粗体（见 NOTES.md）。
-    Column(Modifier.width(cardWidth).clickable(onClick = onClick)) {
+    Column(Modifier.width(cardWidth).then(heroModifier).clickable(onClick = onClick)) {
         Box(Modifier.size(cardWidth)) {
             // 0.1.14 第 4 项：封面圆角改 20dp——与 28dp 源徽标（14dp
             // 半径）+ 6dp 间距同心等圆角（14 + 6 = 20），视觉统一。

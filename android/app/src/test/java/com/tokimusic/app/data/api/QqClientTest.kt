@@ -43,6 +43,23 @@ class QqClientTest {
         override var qqAndroidId: String = "a1b2c3d4e5f6a1b2"
         override var neteaseEnabled: Boolean = true
         override var qqEnabled: Boolean = false
+        // 0145：QIMEI 字段用真实后备字段（接口默认实现是空读/空写，
+        // TTL 与自愈测试需要预置并断言落库结果）。
+        override var qqQimei16: String = ""
+        override var qqQimei36: String = ""
+        override var qqImei: String = ""
+        override var qqQimeiSavedAtMs: Long = 0L
+        // 0147：刷新材料与过期字段用真实后备字段（落库/刷新用例要断言）。
+        override var qqStrMusicId: String = ""
+        override var qqOpenId: String = ""
+        override var qqAccessToken: String = ""
+        override var qqRefreshToken: String = ""
+        override var qqRefreshKey: String = ""
+        override var qqUnionId: String = ""
+        override var qqExpiredAtSec: Long = 0L
+        override var qqMusickeyCreateTimeSec: Long = 0L
+        override var qqKeyExpiresInSec: Long = 0L
+        override var qqLoginType: Int = 0
     }
 
     @Before
@@ -51,7 +68,10 @@ class QqClientTest {
         server.start()
         settings = FakeQqSettings()
         val base = server.url("/").toString().trimEnd('/')
-        client = QqClient(settings, QqHosts(base, base))
+        // 0145：QIMEI 端点也指向 MockWebServer——搜索前的懒注册不再
+        // 真打 api.tencentmusic.com（readDispatcher 对非 musicu 路径
+        // 回 404，注册优雅降级，不影响既有搜索用例）。
+        client = QqClient(settings, QqHosts(base, base, base))
     }
 
     @After
@@ -235,6 +255,195 @@ class QqClientTest {
         assertEquals(3, server.requestCount) // GetSession 预取 + GetVkey + CdnDispatch
     }
 
+    // ---- 0147：播放不了修复（media_mid 文件名 / 凭证刷新 / 过期归类） ----
+
+    @Test
+    fun qqFilenameForUsesMediaMidWhenPresent() {
+        // L-1124 主分支：有 media_mid 用它；0147 探针 30/30 首歌皆有且不同于 songmid。
+        assertEquals("M500003Qui1q2u1Zho.mp3", qqFilenameFor("M500", ".mp3", "0039MnYb0qxYhV", "003Qui1q2u1Zho"))
+        assertEquals("F000003Qui1q2u1Zho.flac", qqFilenameFor("F000", ".flac", "0039MnYb0qxYhV", "003Qui1q2u1Zho"))
+        // 无 media_mid 才回退双写（L-1124 回退分支）。
+        assertEquals("M5000039MnYb0qxYhV0039MnYb0qxYhV.mp3", qqFilenameFor("M500", ".mp3", "0039MnYb0qxYhV", ""))
+    }
+
+    @Test
+    fun parseQqSongCapturesMediaMid() = runBlocking {
+        server.dispatcher = readDispatcher(
+            mapOf(
+                "music.search.SearchCgiService/DoSearchForQQMusicMobile" to
+                    cgiOk("""{"body":{"item_song":[${qqSongJson()}]}}"""),
+            ),
+        )
+        val songs = client.searchSongs("晴天")
+        assertEquals(1, songs.size)
+        assertEquals("003Qui1q2u1Zho", songs[0].mediaMid)
+    }
+
+    @Test
+    fun songUrlUsesMediaMidFilenameAndStrMusicIdUin() = runBlocking {
+        loggedIn()
+        settings.qqStrMusicId = "0123456"
+        val seenParams = mutableListOf<JSONObject>()
+        server.dispatcher = musicuDispatcher { body ->
+            seenParams.add(body.getJSONObject("req_0").getJSONObject("param"))
+            json(vkeyResponse(0, "/M500003Qui1q2u1Zho.mp3?vkey=VK1"))
+        }
+        val result = client.songUrl("0039MnYb0qxYhV", "standard", mediaMid = "003Qui1q2u1Zho")
+        assertTrue(result is QqSongUrlResult.Url)
+        val param = seenParams.single()
+        assertEquals("M500003Qui1q2u1Zho.mp3", param.getJSONArray("filename").getString(0))
+        // L-1124：uin = str_musicid（落库后取落库值，不再回退 musicid）。
+        assertEquals("0123456", param.getString("uin"))
+    }
+
+    @Test
+    fun qqCredentialExpiredPureBoundaries() {
+        val unknown = QqCredential("1", "K")
+        assertEquals(false, qqCredentialExpired(unknown, Long.MAX_VALUE / 1000))
+        val cred = QqCredential("1", "K", musickeyCreateTimeSec = 1_000, keyExpiresInSec = 100)
+        assertEquals(false, qqCredentialExpired(cred, 1_099))
+        assertEquals(true, qqCredentialExpired(cred, 1_100))
+        assertEquals(true, qqCredentialExpired(cred, 2_000))
+    }
+
+    @Test
+    fun qqRefreshParamBranches() {
+        // 无材料 → null（存量登录只能重登补存）。
+        assertNull(qqRefreshParam(QqCredential("123456", "KEY123")))
+        val base = QqCredential(
+            "123456", "KEY123", strMusicId = "0123456", openId = "OID", accessToken = "AT",
+            refreshToken = "RT", refreshKey = "RK", unionId = "UID", expiredAtSec = 999,
+        )
+        val qq = qqRefreshParam(base.copy(loginType = 2))!!
+        assertEquals(2, qq.getInt("loginMode"))
+        assertEquals(123456L, qq.getLong("musicid"))
+        assertEquals(999L, qq.getLong("expired_in"))
+        assertEquals("AT", qq.getString("access_token"))
+        assertTrue(!qq.has("str_musicid"))
+        val wx = qqRefreshParam(base.copy(loginType = 1))!!
+        assertEquals("0123456", wx.getString("str_musicid"))
+        assertTrue(!wx.has("access_token"))
+        val other = qqRefreshParam(base.copy(loginType = 0))!!
+        assertTrue(other.has("str_musicid") && other.has("access_token") && other.has("musicid"))
+    }
+
+    @Test
+    fun qqInferLoginTypeRules() {
+        assertEquals(5, qqInferLoginType("KEY", 5))
+        assertEquals(1, qqInferLoginType("W_X_ABC", 0))
+        assertEquals(2, qqInferLoginType("KEY123", 0))
+    }
+
+    /** 让下一次 UrlGetVkey 先回鉴权过期码、刷新成功、第二次取链成功。 */
+    @Test
+    fun songUrlRefreshesAndRetriesOnAuthExpiredCode() = runBlocking {
+        loggedIn()
+        settings.qqRefreshKey = "RK1"
+        settings.qqRefreshToken = "RT1"
+        settings.qqOpenId = "OID1"
+        settings.qqLoginType = 2
+        var vkeyCalls = 0
+        var refreshParam: JSONObject? = null
+        var refreshComm: JSONObject? = null
+        server.dispatcher = musicuDispatcher { body ->
+            val req0 = body.getJSONObject("req_0")
+            when (req0.getString("method")) {
+                "UrlGetVkey" -> {
+                    vkeyCalls++
+                    if (vkeyCalls == 1) json("""{"code":0,"req_0":{"code":1000,"data":{}}}""")
+                    else json(vkeyResponse(0, "/M5000039MnYb0qxYhV0039MnYb0qxYhV.mp3?vkey=VK9"))
+                }
+                "Login" -> {
+                    refreshParam = req0.getJSONObject("param")
+                    refreshComm = body.getJSONObject("comm")
+                    json("""{"code":0,"req_0":{"code":0,"data":{"musicid":123456,"musickey":"KEY999","str_musicid":"123456","refresh_key":"RK2","musickeyCreateTime":1000,"keyExpiresIn":3600}}}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val result = client.songUrl("0039MnYb0qxYhV", "standard")
+        assertEquals(
+            QqSongUrlResult.Url("https://cdn.example.com/M5000039MnYb0qxYhV0039MnYb0qxYhV.mp3?vkey=VK9"),
+            result,
+        )
+        assertEquals(2, vkeyCalls)
+        // 刷新请求形状：loginMode=2 + comm tmeLoginType=loginType。
+        assertEquals(2, refreshParam!!.getInt("loginMode"))
+        assertEquals("RK1", refreshParam!!.getString("refresh_key"))
+        assertEquals(2, refreshComm!!.getInt("tmeLoginType"))
+        // 新凭证全量落库。
+        assertEquals("KEY999", settings.qqMusicKey)
+        assertEquals("RK2", settings.qqRefreshKey)
+        assertEquals(1000L, settings.qqMusickeyCreateTimeSec)
+        assertEquals(3600L, settings.qqKeyExpiresInSec)
+    }
+
+    @Test
+    fun songUrlReturnsCredentialExpiredWhenRefreshRejected() = runBlocking {
+        loggedIn()
+        settings.qqRefreshKey = "RK1"
+        settings.qqLoginType = 2
+        server.dispatcher = musicuDispatcher { body ->
+            when (body.getJSONObject("req_0").getString("method")) {
+                "UrlGetVkey" -> json("""{"code":0,"req_0":{"code":104401,"data":{}}}""")
+                "Login" -> json("""{"code":0,"req_0":{"code":1000,"data":{}}}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val result = client.songUrl("0039MnYb0qxYhV", "standard")
+        assertEquals(QqSongUrlResult.CredentialExpired, result)
+    }
+
+    @Test
+    fun songUrlReturnsCredentialExpiredWithoutRefreshMaterial() = runBlocking {
+        loggedIn() // 存量登录：只有 musicid/musickey，无刷新材料
+        var loginCalls = 0
+        server.dispatcher = musicuDispatcher { body ->
+            when (body.getJSONObject("req_0").getString("method")) {
+                "UrlGetVkey" -> json("""{"code":0,"req_0":{"code":1000,"data":{}}}""")
+                "Login" -> { loginCalls++; MockResponse().setResponseCode(404) }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val result = client.songUrl("0039MnYb0qxYhV", "standard")
+        assertEquals(QqSongUrlResult.CredentialExpired, result)
+        assertEquals(0, loginCalls) // 无材料不发刷新请求，直接归类过期
+    }
+
+    @Test
+    fun credentialDeadReadsBusinessCode() = runBlocking {
+        loggedIn()
+        server.enqueue(json(sessionResponse()))
+        server.enqueue(json("""{"code":0,"req_0":{"code":1000,"data":{}}}"""))
+        assertEquals(true, client.credentialDead())
+        // GetSession 在 client 内已缓存，第二次只发 GetLoginUserInfo 一条。
+        server.enqueue(json("""{"code":0,"req_0":{"code":0,"data":{}}}"""))
+        assertEquals(false, client.credentialDead())
+    }
+
+    @Test
+    fun phoneAuthorizePersistsRefreshMaterial() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (!request.path!!.startsWith("/cgi-bin/musicu.fcg")) return MockResponse().setResponseCode(404)
+                return json(
+                    """{"code":0,"req_0":{"code":0,"data":{"musicid":123456,"musickey":"KEY123","str_musicid":"123456","openid":"OID9","access_token":"AT9","refresh_token":"RT9","refresh_key":"RK9","unionid":"UID9","expired_at":2000000000,"musickeyCreateTime":1900000000,"keyExpiresIn":86400,"loginType":2}}}""",
+                )
+            }
+        }
+        client.phoneAuthorize("13812345678", "123456")
+        assertEquals("OID9", settings.qqOpenId)
+        assertEquals("AT9", settings.qqAccessToken)
+        assertEquals("RT9", settings.qqRefreshToken)
+        assertEquals("RK9", settings.qqRefreshKey)
+        assertEquals("UID9", settings.qqUnionId)
+        assertEquals("123456", settings.qqStrMusicId)
+        assertEquals(2000000000L, settings.qqExpiredAtSec)
+        assertEquals(1900000000L, settings.qqMusickeyCreateTimeSec)
+        assertEquals(86400L, settings.qqKeyExpiresInSec)
+        assertEquals(2, settings.qqLoginType)
+    }
+
     @Test
     fun lyricCgiDecryptsLyricTransRoma() = runBlocking {
         // 0.1.15, item 5: CGI 首选，lyric/trans/roma 三个加密 hex 字段
@@ -362,7 +571,7 @@ class QqClientTest {
     // ---- read APIs (sixth round, batch 2: dual-source display) ----
 
     private fun qqSongJson(mid: String = "0039MnYb0qxYhV", name: String = "晴天", singerMid: String = "0025NhlN2yWrP4"): String =
-        """{"songmid":"$mid","songname":"$name","singer":[{"id":4721,"mid":"$singerMid","name":"周杰伦"}],"album":{"mid":"002eFUFm2XYZ7z","name":"叶惠美"},"interval":269}"""
+        """{"songmid":"$mid","songname":"$name","singer":[{"id":4721,"mid":"$singerMid","name":"周杰伦"}],"album":{"mid":"002eFUFm2XYZ7z","name":"叶惠美"},"interval":269,"file":{"media_mid":"003Qui1q2u1Zho"}}"""
 
     /** Routes musicu.fcg calls by module/method to canned responses; records the last req_0. */
     private fun readDispatcher(responses: Map<String, String>, seen: MutableList<JSONObject> = mutableListOf()): Dispatcher =
@@ -447,6 +656,119 @@ class QqClientTest {
         assertEquals("7039749142", pl.sourceId)
         assertEquals(com.tokimusic.app.data.model.QqPlaylistIds.dissPlaylistId(7039749142L), pl.id)
         assertTrue(pl.id < 0)
+    }
+
+    // ---- 0145: QIMEI TTL + 搜索 2001 自愈 ----
+    //
+    // 探针实测（2026-12-10，本机机房 IP）：新鲜 q36 搜歌 code 0 出
+    // 结果；无效 q36 搜歌 code 2001、零结果——旧实现丢弃业务码，
+    // 2001 被吞成「成功但零结果」，且 q36 永不刷新，QQ 歌曲搜索
+    // 自此永久归零。下面四个用例锁住修复行为。
+
+    /** QIMEI 注册成功响应（parseResponse 的实测形状：外层 data 是 JSON 字符串）。 */
+    private fun qimeiOkBody(q16: String, q36: String): String {
+        val inner = JSONObject().put("q16", q16).put("q36", q36)
+        val mid = JSONObject().put("code", 0).put("data", inner)
+        return JSONObject().put("code", 0).put("data", mid.toString()).toString()
+    }
+
+    @Test
+    fun searchSongsSelfHealsOnRiskControl2001() = runBlocking {
+        // q36 在 TTL 内（排除过期路径），但服务端已作废它：首搜 2001。
+        settings.qqQimei36 = "STALE_Q36"
+        settings.qqQimeiSavedAtMs = System.currentTimeMillis()
+        var qimeiHits = 0
+        val searchQimeis = mutableListOf<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path!!.startsWith("/tme/trpc/proxy")) {
+                    qimeiHits++
+                    return json(qimeiOkBody("NEW16", "NEW36"))
+                }
+                val comm = JSONObject(request.body.readUtf8()).getJSONObject("comm")
+                val q36 = comm.optString("QIMEI36")
+                searchQimeis += q36
+                return if (q36 == "NEW36") {
+                    json(cgiOk("""{"body":{"item_song":[${qqSongJson()}]}}"""))
+                } else {
+                    json("""{"code":0,"req_0":{"code":2001,"data":{"body":{}}}}""")
+                }
+            }
+        }
+        val songs = client.searchSongs("晴天")
+        assertEquals(1, songs.size)
+        assertEquals("NEW36", settings.qqQimei36)
+        assertEquals(1, qimeiHits)
+        assertEquals(listOf("STALE_Q36", "NEW36"), searchQimeis)
+    }
+
+    @Test
+    fun searchSongsThrowsApiCodeOnPersistentRiskControl() = runBlocking {
+        settings.qqQimei36 = "STALE_Q36"
+        settings.qqQimeiSavedAtMs = System.currentTimeMillis()
+        var searchHits = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path!!.startsWith("/tme/trpc/proxy")) {
+                    return json(qimeiOkBody("NEW16", "NEW36"))
+                }
+                searchHits++
+                return json("""{"code":0,"req_0":{"code":2001,"data":{"body":{}}}}""")
+            }
+        }
+        try {
+            client.searchSongs("晴天")
+            fail("expected ApiException")
+        } catch (e: ApiException) {
+            assertEquals(2001, e.apiCode)
+        }
+        // 初试 + 自愈重试一次就停，不无限循环。
+        assertEquals(2, searchHits)
+    }
+
+    @Test
+    fun searchSongsSkipsRegistrationWhileQimeiFresh() = runBlocking {
+        settings.qqQimei36 = "FRESH_Q36"
+        settings.qqQimeiSavedAtMs = System.currentTimeMillis()
+        var qimeiHits = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path!!.startsWith("/tme/trpc/proxy")) {
+                    qimeiHits++
+                    return json(qimeiOkBody("NEW16", "NEW36"))
+                }
+                return json(cgiOk("""{"body":{"item_song":[${qqSongJson()}]}}"""))
+            }
+        }
+        val songs = client.searchSongs("晴天")
+        assertEquals(1, songs.size)
+        assertEquals(0, qimeiHits)
+        assertEquals("FRESH_Q36", settings.qqQimei36)
+    }
+
+    @Test
+    fun searchSongsReregistersWhenQimeiCacheStale() = runBlocking {
+        // 存量用户形态：有 q36 但注册已超过 TTL（或根本没有时间戳）。
+        settings.qqQimei36 = "OLD_Q36"
+        settings.qqQimeiSavedAtMs = System.currentTimeMillis() - QqQimei.CACHE_TTL_MS - 1
+        var qimeiHits = 0
+        val searchQimeis = mutableListOf<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path!!.startsWith("/tme/trpc/proxy")) {
+                    qimeiHits++
+                    return json(qimeiOkBody("NEW16", "NEW36"))
+                }
+                val comm = JSONObject(request.body.readUtf8()).getJSONObject("comm")
+                searchQimeis += comm.optString("QIMEI36")
+                return json(cgiOk("""{"body":{"item_song":[${qqSongJson()}]}}"""))
+            }
+        }
+        val songs = client.searchSongs("晴天")
+        assertEquals(1, songs.size)
+        assertEquals(1, qimeiHits)
+        // 首次搜索发出前就已完成重注册，请求带的是新 q36。
+        assertEquals(listOf("NEW36"), searchQimeis)
     }
 
     @Test

@@ -40,8 +40,35 @@ import kotlin.random.Random
  *
  * 失败一律优雅降级：返回 null、q36 保持空串（行为与未移植时一致），
  * 失败原因留在 [lastFailure]，不抛异常、不阻塞调用方。
+ *
+ * 0145 轮：缓存新鲜度——注册结果只在 [CACHE_TTL_MS] 内复用（上游
+ * 参考实现的 QIMEI 缓存同样是 24h 口径；旧实现落库后永不刷新，
+ * 服务端作废旧 q36 后歌曲搜索恒回 2001）。过期或被 [invalidate]
+ * 清掉后，下一次 [registerIfNeeded] 重新注册。
  */
 object QqQimei {
+    /** 缓存有效期：注册满 24h 即视为过期（与上游 QIMEI 缓存口径一致）。 */
+    const val CACHE_TTL_MS = 24 * 60 * 60 * 1000L
+
+    private const val QIMEI_HOST = "https://api.tencentmusic.com"
+
+    /**
+     * 已存的 q36 是否还新鲜（纯函数，单测覆盖）：q36 非空、注册时间
+     * 已知（>0）且未满 [CACHE_TTL_MS]。存量安装只有 q36 没有时间戳
+     * （savedAt=0）一律判过期——首次搜索自动重注册完成迁移。
+     */
+    fun isCacheFresh(store: QqSettings, nowMs: Long): Boolean {
+        if (store.qqQimei36.isBlank()) return false
+        val savedAt = store.qqQimeiSavedAtMs
+        return savedAt > 0 && nowMs - savedAt < CACHE_TTL_MS
+    }
+
+    /** 清掉已存的 q16/q36 与注册时间（服务端拒绝 q36 时由调用方触发自愈）。 */
+    fun invalidate(store: QqSettings) {
+        store.qqQimei16 = ""
+        store.qqQimei36 = ""
+        store.qqQimeiSavedAtMs = 0L
+    }
     /** 最近一次注册失败的原因（降级留痕；成功时为 null）。 */
     @Volatile
     var lastFailure: String? = null
@@ -226,12 +253,18 @@ object QqQimei {
     }.getOrNull()
 
     /**
-     * 执行一次注册：成功把 q16/q36 落库并返回 true；任何失败返回
-     * false（降级，调用方按无 QIMEI 继续）。已注册（q36 非空）直接
-     * 返回 true，不重复注册。
+     * 执行一次注册：成功把 q16/q36 与注册时间落库并返回 true；任何
+     * 失败返回 false（降级，调用方按无 QIMEI 继续）。缓存新鲜
+     * （[isCacheFresh]）直接返回 true，不重复注册；过期则重新注册。
+     * [host] 是 QIMEI 服务端根地址（单测指向 MockWebServer）。
      */
-    suspend fun registerIfNeeded(store: QqSettings, http: OkHttpClient, random: Random = Random): Boolean {
-        if (store.qqQimei36.isNotBlank()) return true
+    suspend fun registerIfNeeded(
+        store: QqSettings,
+        http: OkHttpClient,
+        host: String = QIMEI_HOST,
+        random: Random = Random,
+    ): Boolean {
+        if (isCacheFresh(store, System.currentTimeMillis())) return true
         return withContext(Dispatchers.IO) {
             runCatching {
                 if (store.qqImei.isBlank()) store.qqImei = generateImei(random)
@@ -261,7 +294,7 @@ object QqQimei {
                             .put("extra", EXTRA),
                     )
                 val request = Request.Builder()
-                    .url("https://api.tencentmusic.com/tme/trpc/proxy")
+                    .url("${host.trimEnd('/')}/tme/trpc/proxy")
                     .post(body.toString().toRequestBody(JSON_MEDIA))
                     .header("method", "GetQimei")
                     .header("service", "trpc.tme_datasvr.qimeiproxy.QimeiProxy")
@@ -286,6 +319,7 @@ object QqQimei {
                 } else {
                     store.qqQimei16 = parsed.first
                     store.qqQimei36 = parsed.second
+                    store.qqQimeiSavedAtMs = System.currentTimeMillis()
                     lastFailure = null
                     true
                 }

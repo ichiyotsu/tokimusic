@@ -45,6 +45,17 @@ interface NeteaseApi {
     suspend fun songUrl(id: Long): SongUrlResult      // multi-route: EAPI /song/url/v1, then WEAPI /song/url/v1, then classic /song/url; -460 on every route throws RateLimited, url null = no playable copy
     suspend fun songDetail(ids: List<Long>): List<Song> // /song/detail
     suspend fun lyric(id: Long): LyricPayload         // /lyric/new preferred, /lyric fallback (also when /lyric/new answers empty)
+    // 一起听（本轮 0146；上游 module/listentogether_* + 官方主机参考页
+    // public/listen_together_host.html 核对，模型与解析在 ListenTogether.kt）。
+    suspend fun listenTogetherCreate(): String        // /api/listen/together/room/create (eapi) -> roomId
+    suspend fun listenTogetherStatus(): LtStatus      // /api/listen/together/status/get (weapi)
+    suspend fun listenTogetherRoomCheck(roomId: String): LtRoomCheck // /api/listen/together/room/check (eapi)
+    suspend fun listenTogetherAccept(roomId: String, inviterId: Long) // /api/listen/together/play/invitation/accept (eapi)
+    suspend fun listenTogetherEnd(roomId: String): Boolean // /api/listen/together/end/v2 (eapi) -> data.success
+    suspend fun listenTogetherHeartbeat(roomId: String, songId: Long, playing: Boolean, progressMs: Long) // /api/listen/together/heartbeat (eapi)
+    suspend fun listenTogetherPlayCommand(roomId: String, commandType: String, playing: Boolean, progressMs: Long, formerSongId: String, targetSongId: Long, clientSeq: Long) // /api/listen/together/play/command/report (eapi)
+    suspend fun listenTogetherSyncList(roomId: String, userId: Long, version: Long, displayIds: List<Long>) // /api/listen/together/sync/list/command/report (eapi)
+    suspend fun listenTogetherSyncPlaylist(roomId: String): List<Long> // /api/listen/together/sync/playlist/get (eapi) -> displayList ids
 }
 data class QrCheck(val code: Int, val cookie: String = "", val message: String = "")
 data class LyricPayload(val yrc: String? = null, val lrc: String? = null, val tlyric: String? = null, val romalrc: String? = null, val qrc: String? = null)

@@ -11,6 +11,8 @@ import com.tokimusic.app.data.model.Song
 import com.tokimusic.app.data.model.qqArtistId
 import com.tokimusic.app.data.model.qqSongId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -29,6 +31,8 @@ data class QqHosts(
     val musicu: String = "https://u.y.qq.com",
     /** Plaintext-LRC lyric endpoint (c.y.qq.com, no login needed). */
     val lyric: String = "https://c.y.qq.com",
+    /** QIMEI registration endpoint (api.tencentmusic.com); tests point it at a MockWebServer. */
+    val qimei: String = "https://api.tencentmusic.com",
 )
 
 /** What the QQ client needs from settings (kept narrow so tests can fake it). */
@@ -61,10 +65,158 @@ interface QqSettings {
     var qqImei: String
         get() = ""
         set(_) {}
+    /**
+     * QIMEI 注册成功的时间戳（epoch ms，0145 轮）：缓存新鲜度按它算
+     * （见 [QqQimei.CACHE_TTL_MS]）。0 = 从未记录——存量安装只有
+     * q36 没有时间戳，一律视为已过期，首次搜索时自动重注册。
+     */
+    var qqQimeiSavedAtMs: Long
+        get() = 0L
+        set(_) {}
+    /**
+     * 凭证刷新材料（0147 轮）：Login 响应原本就带 str_musicid /
+     * openid / access_token / refresh_token / refresh_key / unionid /
+     * expired_at / musickeyCreateTime / keyExpiresIn / loginType，
+     * 旧实现只落 musicid+musickey、其余全丢——凭证过期既不可预判
+     * 也不可刷新（L-1124 refresh_credential 靠的正是这些字段）。
+     * 接口给默认空实现（测试假件不用改），真实存储在 SettingsStore。
+     * 存量安装这些字段全空：刷新不可用，须重新登录一次补存。
+     */
+    var qqStrMusicId: String
+        get() = ""
+        set(_) {}
+    var qqOpenId: String
+        get() = ""
+        set(_) {}
+    var qqAccessToken: String
+        get() = ""
+        set(_) {}
+    var qqRefreshToken: String
+        get() = ""
+        set(_) {}
+    var qqRefreshKey: String
+        get() = ""
+        set(_) {}
+    var qqUnionId: String
+        get() = ""
+        set(_) {}
+    /** 凭证到期时刻（源端 expired_at，epoch 秒；0 = 未知）。 */
+    var qqExpiredAtSec: Long
+        get() = 0L
+        set(_) {}
+    /** musickey 签发时刻（源端 musickeyCreateTime，epoch 秒；0 = 未知）。 */
+    var qqMusickeyCreateTimeSec: Long
+        get() = 0L
+        set(_) {}
+    /** musickey 有效期（源端 keyExpiresIn，秒；0 = 未知）。 */
+    var qqKeyExpiresInSec: Long
+        get() = 0L
+        set(_) {}
+    /** 源端 loginType（0 = 未知；刷新时按它组装参数，见 qqRefreshParam）。 */
+    var qqLoginType: Int
+        get() = 0
+        set(_) {}
 }
 
-/** QQ login credential (musicid / musickey), persisted in [QqSettings]. */
-data class QqCredential(val musicId: String, val musicKey: String, val strMusicId: String = "")
+/**
+ * QQ login credential, persisted in [QqSettings]. 0147 轮起携带 Login
+ * 响应的全部字段：旧实现只留 musicid/musickey/str_musicid（且 str
+ * 只在内存里），refresh_key / refresh_token / openid 等刷新材料全丢，
+ * 凭证死了只能重登。现在全量落库，刷新与过期预判才有可能。
+ */
+data class QqCredential(
+    val musicId: String,
+    val musicKey: String,
+    val strMusicId: String = "",
+    val openId: String = "",
+    val accessToken: String = "",
+    val refreshToken: String = "",
+    val refreshKey: String = "",
+    val unionId: String = "",
+    /** 源端 expired_at（epoch 秒；0 = 未知）。 */
+    val expiredAtSec: Long = 0,
+    /** 源端 musickeyCreateTime（epoch 秒；0 = 未知）。 */
+    val musickeyCreateTimeSec: Long = 0,
+    /** 源端 keyExpiresIn（秒；0 = 未知）。 */
+    val keyExpiresInSec: Long = 0,
+    /** 源端 loginType（0 = 未知；推断规则见 qqInferLoginType）。 */
+    val loginType: Int = 0,
+)
+
+/**
+ * loginType 推断（L-1124 Credential 的 _infer_login_type 同规则）：
+ * 响应没给 loginType 时按 musickey 前缀推——W_X 开头 = 1（微信），
+ * 其余 = 2（QQ）。手机号登录走的也是这条推断（其 musickey 非 W_X）。
+ */
+internal fun qqInferLoginType(musicKey: String, explicit: Int): Int =
+    if (explicit > 0) explicit else if (musicKey.startsWith("W_X")) 1 else 2
+
+/**
+ * 本地过期预判（L-1124 Credential.is_expired 同语义）：签发时刻与
+ * 有效期都已知时，now >= create + expiresIn 即判过期；任一未知
+ * （存量登录没落这两个字段）返回 false——不凭空判死，交给服务端
+ * 业务码定夺（见 songUrl 的鉴权码处理）。
+ */
+internal fun qqCredentialExpired(cred: QqCredential, nowSec: Long): Boolean =
+    cred.musickeyCreateTimeSec > 0 && cred.keyExpiresInSec > 0 &&
+        nowSec >= cred.musickeyCreateTimeSec + cred.keyExpiresInSec
+
+/** 刷新材料是否齐备：refresh_key 与 refresh_token 至少有一项（两者
+ * 在 L-1124 的三种刷新参数里都成对出现；全空 = 存量登录没落库，
+ * 刷新无从谈起，只能重新登录补存）。 */
+internal fun qqHasRefreshMaterial(cred: QqCredential): Boolean =
+    cred.refreshKey.isNotBlank() || cred.refreshToken.isNotBlank()
+
+/**
+ * 刷新参数组装（L-1124 refresh_credential 的三分支，loginMode=2；
+ * comm 的 tmeLoginType 由调用方按 cred.loginType 带）。材料不齐
+ * 返回 null。纯函数，单测锁定三分支字段集。
+ */
+internal fun qqRefreshParam(cred: QqCredential): JSONObject? {
+    if (!qqHasRefreshMaterial(cred)) return null
+    val strId = cred.strMusicId.ifBlank { cred.musicId }
+    val p = JSONObject()
+    when (cred.loginType) {
+        1 -> p.put("openid", cred.openId)
+            .put("refresh_token", cred.refreshToken)
+            .put("str_musicid", strId)
+            .put("musickey", cred.musicKey)
+            .put("unionid", cred.unionId)
+            .put("refresh_key", cred.refreshKey)
+        2 -> p.put("openid", cred.openId)
+            .put("access_token", cred.accessToken)
+            .put("refresh_token", cred.refreshToken)
+            .put("expired_in", cred.expiredAtSec)
+            .put("musicid", cred.musicId.toLongOrNull() ?: 0L)
+            .put("musickey", cred.musicKey)
+            .put("refresh_key", cred.refreshKey)
+        else -> p.put("openid", cred.openId)
+            .put("access_token", cred.accessToken)
+            .put("refresh_token", cred.refreshToken)
+            .put("expired_in", cred.expiredAtSec)
+            .put("str_musicid", strId)
+            .put("musicid", cred.musicId.toLongOrNull() ?: 0L)
+            .put("musickey", cred.musicKey)
+            .put("unionid", cred.unionId)
+            .put("refresh_key", cred.refreshKey)
+    }
+    return p.put("loginMode", 2)
+}
+
+/**
+ * GetVkey 文件名（L-1124 get_song_urls 的分支）：有 media_mid 时
+ * {prefix}{media_mid}{ext}，没有时才 {prefix}{mid}{mid}{ext}。
+ * 0147 探针实测：搜索结果 30/30 首歌 media_mid 都存在且与 songmid
+ * 不同——旧实现从不解析 media_mid、恒走双写分支，拼出的文件名在
+ * 源端不存在，是「QQ 歌全播不了」的请求构造缺陷。
+ */
+internal fun qqFilenameFor(prefix: String, ext: String, songmid: String, mediaMid: String): String =
+    if (mediaMid.isNotBlank()) "$prefix$mediaMid$ext" else "$prefix$songmid$songmid$ext"
+
+/** 鉴权过期业务码组（L-1124 _ERROR_CODE 里的登录过期三码，与
+ * qqLoginCodeMessage 的 authExpired 组一致）：GetVkey 等接口回这
+ * 些码 = 凭证被服务端判死，不是单曲无版权。 */
+internal fun qqIsAuthExpiredCode(code: Int): Boolean = code == 1000 || code == 104401 || code == 104400
 
 /** QQ profile (from GetLoginUserInfo; response shape is only loosely modelled — see [QqClient.getLoginUserInfo]). */
 data class QqProfile(val nickname: String, val avatarUrl: String?, val musicId: String)
@@ -154,6 +306,15 @@ sealed interface QqSongUrlResult {
     data object NotLoggedIn : QqSongUrlResult
     /** Server result 104003 on every tier: not logged in server-side, or level too low (VIP). */
     data object NoPermission : QqSongUrlResult
+    /**
+     * The stored credential is dead server-side (0147): GetVkey came
+     * back with an auth-expired code (1000/104401/104400) or the local
+     * expiry pre-check fired, and the one automatic refresh attempt
+     * either had no stored refresh material (pre-0147 logins) or
+     * failed. Distinct from [NoPermission] so the UI can say "login
+     * expired, please log in again" instead of blaming copyright/VIP.
+     */
+    data object CredentialExpired : QqSongUrlResult
     /** Any other failure to produce a URL (empty purl, other result codes). */
     data class Unavailable(val result: Int) : QqSongUrlResult
 }
@@ -203,8 +364,18 @@ internal fun mergeRecommendPages(pages: List<List<Song>>, target: Int): List<Son
  *
  * 0.1.20 第 12 项：QIMEI 已移植（[QqQimei]，按 spike 探针已验证的
  * RSA PKCS1v15 + AES-128-CBC 流程复刻）：首次搜索等门控请求前懒注册，
- * q16/q36 持久化长期复用，comm 的 QIMEI36 不再恒为空串；注册失败优雅
+ * q16/q36 持久化复用，comm 的 QIMEI36 不再恒为空串；注册失败优雅
  * 降级（搜索返回空，与移植前一致）。
+ * 0145 轮：缓存改为 24h TTL（[QqQimei.CACHE_TTL_MS]）+ 搜索遇 2001
+ * 自愈重注册重试一次 + 非 0 业务码如实抛错——旧实现 q36 永不刷新、
+ * 业务码被整段丢弃，q36 被服务端作废后 QQ 歌曲搜索静默归零，看起来
+ * 整个源失效（详见 ~/workspace/work/tokimusic-0145/NOTES.md）。
+ *
+ * 0147 轮：播放链修复——GetVkey 文件名改走 file.media_mid（见
+ * [qqFilenameFor]）；Login 响应全量落库（刷新材料 + 过期字段），
+ * 凭证可预判过期、可自动刷新一次（[refreshCredential]），死凭证
+ * 单独归类 [QqSongUrlResult.CredentialExpired] 并有三态自检
+ * （[credentialDead]）。详见 ~/workspace/work/tokimusic-0147/NOTES.md。
  *
  * Device identity: a virtual vivo V2408A profile (the one the spike
  * verified) — phonetype V2408A, os_ver 15, ct 11, cv/v 20090008 — with
@@ -227,6 +398,10 @@ class QqClient(
         private const val APP_VER = 20090008
         /** Stream fallback domain when neither the GetVkey sip nor GetCdnDispatch returns a CDN (L-1124 song.py _SONG_URL_FALLBACK_DOMAIN). */
         private const val FALLBACK_CDN = "https://isure.stream.qqmusic.qq.com/"
+        /** Search CGI risk-control code (0145 探针实测：QIMEI36 无效/被作废时歌曲搜索回此码）。 */
+        private const val QQ_CODE_RISK_CONTROL = 2001
+        /** QIMEI 注册失败后的重试冷却（ms）：避免服务端不可达时每次搜索都打一次注册。 */
+        private const val QIMEI_RETRY_COOLDOWN_MS = 60_000L
         private val JSON = "application/json; charset=utf-8".toMediaType()
     }
 
@@ -246,7 +421,11 @@ class QqClient(
      * [QqSettings]；其余 code 按映射抛中文错，未列出的码用码号兜底。
      * QQ 扫码换凭证、手机号登录、QQ音乐 App 扫码换凭证三路共用。
      */
-    private fun credentialFromLoginResp(resp: JSONObject, failurePrefix: String): QqCredential {
+    private fun credentialFromLoginResp(
+        resp: JSONObject,
+        failurePrefix: String,
+        fallback: QqCredential? = null,
+    ): QqCredential {
         val code = resp.optInt("code", -1)
         if (code != 0) {
             val detail = qqLoginCodeMessage(code, QqLoginCodeMessages.localized())
@@ -261,9 +440,31 @@ class QqClient(
         if (musicId.isBlank() || musicKey.isBlank()) {
             throw ApiException(ApiErrorKind.Unknown, message = AppStrings.getOrFallback(R.string.err_qq_no_credential, "%1\$s：服务端未返回凭证", failurePrefix))
         }
-        val credential = QqCredential(musicId, musicKey, data.optString("str_musicid", musicId))
-        store.qqMusicId = credential.musicId
-        store.qqMusicKey = credential.musicKey
+        // 0147：全量字段落库。旧实现只取 musicid/musickey/str_musicid
+        // （str 还只活在内存里），刷新材料（refresh_key/token、openid、
+        // access_token、unionid）与过期字段（expired_at、
+        // musickeyCreateTime、keyExpiresIn）全丢，凭证过期不可预判、
+        // 不可刷新。fallback（刷新路径传入旧凭证）：响应没回的字段
+        // 沿用旧值，不把已有材料洗掉。
+        fun str(key: String, old: String): String =
+            data.optString(key, "").ifBlank { old }
+        fun num(key: String, old: Long): Long =
+            if (data.has(key)) data.optLong(key, old) else old
+        val credential = QqCredential(
+            musicId = musicId,
+            musicKey = musicKey,
+            strMusicId = str("str_musicid", fallback?.strMusicId ?: musicId),
+            openId = str("openid", fallback?.openId.orEmpty()),
+            accessToken = str("access_token", fallback?.accessToken.orEmpty()),
+            refreshToken = str("refresh_token", fallback?.refreshToken.orEmpty()),
+            refreshKey = str("refresh_key", fallback?.refreshKey.orEmpty()),
+            unionId = str("unionid", fallback?.unionId.orEmpty()),
+            expiredAtSec = data.optLong("expired_at", data.optLong("expiredAt", fallback?.expiredAtSec ?: 0)),
+            musickeyCreateTimeSec = num("musickeyCreateTime", fallback?.musickeyCreateTimeSec ?: 0),
+            keyExpiresInSec = num("keyExpiresIn", fallback?.keyExpiresInSec ?: 0),
+            loginType = qqInferLoginType(musicKey, data.optInt("loginType", fallback?.loginType ?: 0)),
+        )
+        persistCredential(credential)
         // 0.1.15 资料库同步：QQLogin 响应里若带 encryptUin（L-1124 的
         // Credential 模型同样声明了该字段），落库供资料库的 euin
         // 接口用；没有也不报错（resolveEuin 再想办法）。
@@ -271,6 +472,22 @@ class QqClient(
         euinCache = null
         captureEncryptUin(data)
         return credential
+    }
+
+    /** 凭证全量落库（0147）：登录/刷新成功后唯一写点。 */
+    private fun persistCredential(credential: QqCredential) {
+        store.qqMusicId = credential.musicId
+        store.qqMusicKey = credential.musicKey
+        store.qqStrMusicId = credential.strMusicId
+        store.qqOpenId = credential.openId
+        store.qqAccessToken = credential.accessToken
+        store.qqRefreshToken = credential.refreshToken
+        store.qqRefreshKey = credential.refreshKey
+        store.qqUnionId = credential.unionId
+        store.qqExpiredAtSec = credential.expiredAtSec
+        store.qqMusickeyCreateTimeSec = credential.musickeyCreateTimeSec
+        store.qqKeyExpiresInSec = credential.keyExpiresInSec
+        store.qqLoginType = credential.loginType
     }
 
     // ---- phone SMS login (0.1.12) ----
@@ -410,11 +627,76 @@ class QqClient(
     private var euinCacheTried = false
     private var euinCache: String? = null
 
-    /** Stored login credential, if the user is logged in to QQ. */
+    /** Stored login credential (full field set, 0147), if logged in to QQ. */
     private fun storedCredential(): QqCredential? {
         val id = store.qqMusicId
         val key = store.qqMusicKey
-        return if (id.isNotBlank() && key.isNotBlank()) QqCredential(id, key) else null
+        if (id.isBlank() || key.isBlank()) return null
+        return QqCredential(
+            musicId = id,
+            musicKey = key,
+            strMusicId = store.qqStrMusicId,
+            openId = store.qqOpenId,
+            accessToken = store.qqAccessToken,
+            refreshToken = store.qqRefreshToken,
+            refreshKey = store.qqRefreshKey,
+            unionId = store.qqUnionId,
+            expiredAtSec = store.qqExpiredAtSec,
+            musickeyCreateTimeSec = store.qqMusickeyCreateTimeSec,
+            keyExpiresInSec = store.qqKeyExpiresInSec,
+            loginType = store.qqLoginType,
+        )
+    }
+
+    private val refreshMutex = Mutex()
+
+    /**
+     * 凭证刷新（0147；L-1124 refresh_credential）：Login +
+     * loginMode=2，comm tmeLoginType=loginType，参数按
+     * [qqRefreshParam] 的三分支组装。成功 → 新凭证全量落库返回
+     * true；材料不齐（存量登录）/ 服务端拒绝 / 网络失败 → false
+     * （调用方据此把失败归类为「登录已过期」如实上报，不重试刷）。
+     * Mutex 串行化：队列里多首歌同时撞过期只刷一次。
+     */
+    suspend fun refreshCredential(): Boolean = refreshMutex.withLock {
+        val old = storedCredential() ?: return@withLock false
+        val param = qqRefreshParam(old) ?: return@withLock false
+        runCatching {
+            val resp = cgi(
+                module = "music.login.LoginServer",
+                method = "Login",
+                param = param,
+                commExtra = mapOf("tmeLoginType" to old.loginType),
+                credential = old,
+                attachStoredCredential = false,
+            )
+            credentialFromLoginResp(
+                resp,
+                AppStrings.getOrFallback(R.string.err_qq_phone_login_failed, "QQ 登录刷新失败"),
+                fallback = old,
+            )
+        }.isSuccess
+    }
+
+    /**
+     * 凭证存活三态检查（0147；L-1124 check_expired 同语义：
+     * GetLoginUserInfo 的 code != 0 即判死）：true = 服务端明确判
+     * 死，false = 有效，null = 无凭证或网络/解析失败定不了性。
+     * [getLoginUserInfo] 把业务码与异常一律吞成 null，区分不了
+     * 「凭证死了」和「暂时没网」——本检查单独读 code，供登录态
+     * 自检把死凭证标成 Expired 而不是继续装作已登录。
+     */
+    suspend fun credentialDead(): Boolean? {
+        val credential = storedCredential() ?: return null
+        val resp = runCatching {
+            cgi(
+                module = "music.UserInfo.userInfoServer",
+                method = "GetLoginUserInfo",
+                param = null,
+                credential = credential,
+            )
+        }.getOrNull() ?: return null
+        return resp.optInt("code", 0) != 0
     }
 
     /** Cached session, fetching one (best effort) the first time. */
@@ -461,18 +743,47 @@ class QqClient(
      * GetVkey response's sip, else GetCdnDispatch, else the stream
      * fallback domain. HTTP failures throw [ApiException] (the caller
      * shows "无法获取播放地址，请重试"); a missing URL never throws.
+     *
+     * 0147 轮三处修复：
+     * 1. 文件名按 [qqFilenameFor] 拼（有 media_mid 用 media_mid）——
+     *    旧实现恒 songmid 双写，真实数据里 media_mid 30/30 首与
+     *    songmid 不同，拼出的文件名不存在。
+     * 2. 凭证过期先行处理：本地预判已过期（源端签发/有效期字段）
+     *    或 GetVkey 回鉴权过期码（1000/104401/104400）时，先自动
+     *    刷新一次再重试取链；刷新无材料/失败 →
+     *    [QqSongUrlResult.CredentialExpired]，不再把死凭证吞成
+     *    「无版权或需 VIP」的 Unavailable。
+     * 3. uin 取落库的 str_musicid（旧实现 str 从不落库，恒回退
+     *    musicid；L-1124 用 str_musicid）。
      * Whether a logged-in call actually returns a real purl is NOT
-     * verified — it needs a real person to scan the QR code on a device.
+     * verified on this machine — it needs a real device + credential.
      */
-    suspend fun songUrl(songmid: String, quality: String = "standard"): QqSongUrlResult {
-        val credential = QqCredential(store.qqMusicId, store.qqMusicKey)
-        if (credential.musicId.isBlank() || credential.musicKey.isBlank()) {
-            return QqSongUrlResult.NotLoggedIn
+    suspend fun songUrl(songmid: String, quality: String = "standard", mediaMid: String = ""): QqSongUrlResult {
+        var credential = storedCredential() ?: return QqSongUrlResult.NotLoggedIn
+        // 预检：本地字段已能判过期就先刷新，省得拿死凭证白打一轮。
+        if (qqCredentialExpired(credential, System.currentTimeMillis() / 1000)) {
+            if (!refreshCredential()) return QqSongUrlResult.CredentialExpired
+            credential = storedCredential() ?: return QqSongUrlResult.CredentialExpired
         }
+        val first = songUrlAttempt(credential, songmid, quality, mediaMid)
+        if (first != QqSongUrlResult.CredentialExpired) return first
+        // 服务端判死：刷新一次 + 重试一轮；仍判死就如实上报过期。
+        if (!refreshCredential()) return QqSongUrlResult.CredentialExpired
+        val renewed = storedCredential() ?: return QqSongUrlResult.CredentialExpired
+        return songUrlAttempt(renewed, songmid, quality, mediaMid)
+    }
+
+    /** One GetVkey pass over the quality tiers with a fixed credential. */
+    private suspend fun songUrlAttempt(
+        credential: QqCredential,
+        songmid: String,
+        quality: String,
+        mediaMid: String,
+    ): QqSongUrlResult {
         var sawNoPermission = false
         var lastResult = -1
         for ((prefix, ext) in qqFileTiersForQuality(quality)) {
-            val filename = "$prefix$songmid$songmid$ext"
+            val filename = qqFilenameFor(prefix, ext, songmid, mediaMid)
             val resp = cgi(
                 module = "music.vkey.GetVkey",
                 method = "UrlGetVkey",
@@ -486,7 +797,10 @@ class QqClient(
                 credential = credential,
             )
             if (resp.optInt("code", -1) != 0) {
-                lastResult = resp.optInt("code", -1)
+                val code = resp.optInt("code", -1)
+                // 鉴权过期码 = 凭证死了，换档位重试没有意义。
+                if (qqIsAuthExpiredCode(code)) return QqSongUrlResult.CredentialExpired
+                lastResult = code
                 continue
             }
             val data = resp.optJSONObject("data") ?: continue
@@ -680,6 +994,9 @@ class QqClient(
             source = MusicSource.QQ,
             sourceId = mid,
             publishTime = qqTimePublicToMs(obj.optString("time_public", "")),
+            // 0147：file.media_mid 是 GetVkey 文件名的真名（见
+            // qqFilenameFor）；旧解析完全没读 file 对象。
+            mediaMid = obj.optJSONObject("file")?.optString("media_mid", "").orEmpty(),
         )
     }
 
@@ -712,21 +1029,47 @@ class QqClient(
         "QQMusicSearch${System.currentTimeMillis() / 1000}${Random.nextInt(0, Int.MAX_VALUE)}"
 
     /**
-     * QIMEI 懒注册（0.1.20 第 12 项）：搜索等 QIMEI 门控请求前调用。
-     * 已注册直接返回；未注册时本进程只尝试一次（失败不反复打接口，
-     * 按无 QIMEI 降级——搜索返回空，与移植前一致）。注册流程与降级
-     * 策略见 [QqQimei] 与本轮 NOTES。
+     * QIMEI 懒注册（0.1.20 第 12 项；0145 轮加 TTL 与自愈）：搜索等
+     * QIMEI 门控请求前调用。缓存新鲜（注册未满 [QqQimei.CACHE_TTL_MS]）
+     * 直接返回；过期 / 未注册时重注册——0145 之前 q36 落库后永不刷新，
+     * 服务端作废旧 q36 后歌曲搜索恒回 2001 且被静默吞成空结果，整个
+     * QQ 源看起来像失效。注册失败优雅降级（按无 QIMEI 继续），但失败
+     * 尝试有 [QIMEI_RETRY_COOLDOWN_MS] 冷却，不反复打接口；注册调用
+     * 用 [qimeiMutex] 串行化，并发搜索只注册一次。
      */
-    private var qimeiAttempted = false
-    private suspend fun ensureQimei() {
-        if (store.qqQimei36.isNotBlank() || qimeiAttempted) return
-        qimeiAttempted = true
-        QqQimei.registerIfNeeded(store, http)
+    private val qimeiMutex = Mutex()
+    private var lastQimeiAttemptMs = 0L
+
+    private suspend fun ensureQimei(force: Boolean = false) {
+        if (!force && QqQimei.isCacheFresh(store, System.currentTimeMillis())) return
+        qimeiMutex.withLock {
+            val now = System.currentTimeMillis()
+            if (!force && QqQimei.isCacheFresh(store, now)) return
+            if (!force && now - lastQimeiAttemptMs < QIMEI_RETRY_COOLDOWN_MS) return
+            lastQimeiAttemptMs = now
+            QqQimei.registerIfNeeded(store, http, hosts.qimei)
+        }
     }
 
+    /** 服务端拒绝已存的 q36 时清掉它（下一次 ensureQimei(force) 重注册）。 */
+    private fun invalidateQimei() {
+        QqQimei.invalidate(store)
+        lastQimeiAttemptMs = 0L
+    }
+
+    /**
+     * 搜索一发（0145 轮）：先看业务码再取 body——
+     * - code 2001（风控 / QIMEI 已被服务端作废，0145 探针实测：同一
+     *   IP 下新鲜 q36 回 0、无效 q36 回 2001）：清 QIMEI 缓存、强制
+     *   重注册、重试一次；重试仍非 0 按下面的规则抛错。
+     * - 其他非 0 码：抛带 apiCode 的 [ApiException]，不再像旧实现那样
+     *   把服务端拒绝伪装成「成功但零结果」（旧实现只取 data.body，
+     *   码被整段丢弃，搜索看起来永远是空的）。
+     * - code 0（或响应缺 code 字段）：按旧口径取 data.body，缺失即
+     *   返回 null（真·无数据）。
+     */
     private suspend fun searchBody(keyword: String, type: QqSearchType, limit: Int, page: Int = 1): JSONObject? {
-        ensureQimei()
-        val resp = cgi(
+        suspend fun attempt(): JSONObject = cgi(
             module = "music.search.SearchCgiService",
             method = "DoSearchForQQMusicMobile",
             param = JSONObject()
@@ -738,6 +1081,22 @@ class QqClient(
                 .put("highlight", 1)
                 .put("grp", 1),
         )
+        ensureQimei()
+        var resp = attempt()
+        var code = resp.optInt("code", 0)
+        if (code == QQ_CODE_RISK_CONTROL) {
+            invalidateQimei()
+            ensureQimei(force = true)
+            resp = attempt()
+            code = resp.optInt("code", 0)
+        }
+        if (code != 0) {
+            throw ApiException(
+                ApiErrorKind.Unknown,
+                apiCode = code,
+                message = AppStrings.getOrFallback(R.string.err_qq_request_failed, "QQ 请求失败") + "（$code）",
+            )
+        }
         return resp.optJSONObject("data")?.optJSONObject("body")
     }
 
@@ -1312,6 +1671,17 @@ class QqClient(
         store.qqMusicId = ""
         store.qqMusicKey = ""
         store.qqEncryptUin = ""
+        // 0147：刷新材料与过期字段一并清掉，不留半截凭证。
+        store.qqStrMusicId = ""
+        store.qqOpenId = ""
+        store.qqAccessToken = ""
+        store.qqRefreshToken = ""
+        store.qqRefreshKey = ""
+        store.qqUnionId = ""
+        store.qqExpiredAtSec = 0
+        store.qqMusickeyCreateTimeSec = 0
+        store.qqKeyExpiresInSec = 0
+        store.qqLoginType = 0
         euinCacheTried = false
         euinCache = null
         cachedSession = null

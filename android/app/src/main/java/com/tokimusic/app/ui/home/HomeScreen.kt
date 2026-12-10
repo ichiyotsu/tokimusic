@@ -5,6 +5,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector2D
@@ -119,7 +122,7 @@ import com.tokimusic.app.ui.components.TokiText
  * （PullToRefreshBox）与冷启动共用 loadHome；
  * 两源都关时只留本地音乐区（MediaStore 扫描 + 本地播放）。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun HomeScreen(
     vm: AppViewModel,
@@ -128,6 +131,10 @@ fun HomeScreen(
     hazeState: dev.chrisbanes.haze.HazeState,
     onOpenLogin: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
+    // 本轮（0144）T3：根层共享转场作用域（TokiMusicApp 传入）——推荐
+    // 歌单网格的卡片以此为 sharedBounds 起点；为空时卡片无共享转场。
+    heroSharedScope: SharedTransitionScope? = null,
+    heroVisibilityScope: AnimatedVisibilityScope? = null,
     // Round 3 item 12: song-row artist names open the artist page.
     onOpenArtist: (Long) -> Unit = {},
     // 0.1.15 第 2 项：QQ 歌曲的歌手按 mid 进 QQ 歌手页。
@@ -445,7 +452,10 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     items(visiblePlaylists, key = { it.id }) { playlist ->
-                        PlaylistCard(playlist, showSourceBadge = bothEnabled, cardWidth = padCellWidthDp.dp) { onOpenPlaylist(playlist.id) }
+                        PlaylistCard(
+                            playlist, showSourceBadge = bothEnabled, cardWidth = padCellWidthDp.dp,
+                            heroSharedScope = heroSharedScope, heroVisibilityScope = heroVisibilityScope,
+                        ) { onOpenPlaylist(playlist.id) }
                     }
                 }
             }

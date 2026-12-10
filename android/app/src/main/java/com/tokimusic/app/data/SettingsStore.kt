@@ -168,14 +168,41 @@ class SettingsStore(context: Context) : ApiSettings, com.tokimusic.app.data.api.
      * 资料库的 euin 接口会先探一次再决定。退出登录时清掉。 */
     override var qqEncryptUin: String get() = prefs.getString("qq_encrypt_uin", "") ?: ""
         set(v) { prefs.edit().putString("qq_encrypt_uin", v).apply() }
-    // QIMEI（0.1.20 第 12 项）：注册结果与虚拟设备 IMEI，长期复用，
-    // 不每次启动重注册。见 data/api/QqQimei.kt。
+    // QIMEI（0.1.20 第 12 项）：注册结果与虚拟设备 IMEI；0145 轮起
+    // 缓存按注册时间 24h TTL 复用（不再永久复用），见 data/api/QqQimei.kt。
     override var qqQimei16: String get() = prefs.getString("qq_qimei16", "") ?: ""
         set(v) { prefs.edit().putString("qq_qimei16", v).apply() }
     override var qqQimei36: String get() = prefs.getString("qq_qimei36", "") ?: ""
         set(v) { prefs.edit().putString("qq_qimei36", v).apply() }
     override var qqImei: String get() = prefs.getString("qq_imei", "") ?: ""
         set(v) { prefs.edit().putString("qq_imei", v).apply() }
+    /** QIMEI 注册成功时间（epoch ms，0145 轮）；0 = 无记录（存量安装视为已过期）。 */
+    override var qqQimeiSavedAtMs: Long get() = prefs.getLong("qq_qimei_saved_at", 0L)
+        set(v) { prefs.edit().putLong("qq_qimei_saved_at", v).apply() }
+    /** QQ 凭证刷新材料与过期字段（0147 轮）：Login 响应全量落库，
+     * 与 musicid/musickey 一样明文存（P1 同款）；退出登录时一并清。
+     * 存量安装全空——刷新不可用，须重新登录一次补存。凭证不进
+     * 条 18 的同步键清单（凭证明文不上云，与既有口径一致）。 */
+    override var qqStrMusicId: String get() = prefs.getString("qq_str_music_id", "") ?: ""
+        set(v) { prefs.edit().putString("qq_str_music_id", v).apply() }
+    override var qqOpenId: String get() = prefs.getString("qq_openid", "") ?: ""
+        set(v) { prefs.edit().putString("qq_openid", v).apply() }
+    override var qqAccessToken: String get() = prefs.getString("qq_access_token", "") ?: ""
+        set(v) { prefs.edit().putString("qq_access_token", v).apply() }
+    override var qqRefreshToken: String get() = prefs.getString("qq_refresh_token", "") ?: ""
+        set(v) { prefs.edit().putString("qq_refresh_token", v).apply() }
+    override var qqRefreshKey: String get() = prefs.getString("qq_refresh_key", "") ?: ""
+        set(v) { prefs.edit().putString("qq_refresh_key", v).apply() }
+    override var qqUnionId: String get() = prefs.getString("qq_unionid", "") ?: ""
+        set(v) { prefs.edit().putString("qq_unionid", v).apply() }
+    override var qqExpiredAtSec: Long get() = prefs.getLong("qq_expired_at", 0L)
+        set(v) { prefs.edit().putLong("qq_expired_at", v).apply() }
+    override var qqMusickeyCreateTimeSec: Long get() = prefs.getLong("qq_musickey_create_time", 0L)
+        set(v) { prefs.edit().putLong("qq_musickey_create_time", v).apply() }
+    override var qqKeyExpiresInSec: Long get() = prefs.getLong("qq_key_expires_in", 0L)
+        set(v) { prefs.edit().putLong("qq_key_expires_in", v).apply() }
+    override var qqLoginType: Int get() = prefs.getInt("qq_login_type", 0)
+        set(v) { prefs.edit().putInt("qq_login_type", v).apply() }
     /** 本地读取的 SAF 授权目录（0.1.20 第 7 项）：网易云/QQ 下载目录
      * 的 tree URI 字符串，空 = 未授权。授权后长期有效，点「读取」
      * 即自动遍历，不再重复选目录。 */

@@ -4,6 +4,9 @@ import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -82,6 +85,7 @@ import com.tokimusic.app.ui.albums.AlbumDetailScreen
 import com.tokimusic.app.ui.artist.ArtistScreen
 import com.tokimusic.app.ui.components.Avatar
 import com.tokimusic.app.ui.components.FloatingNavBar
+import com.tokimusic.app.ui.components.HeroMotion
 import com.tokimusic.app.ui.components.OverlayTitleHeader
 import com.tokimusic.app.ui.components.SongActionsSheet
 import com.tokimusic.app.ui.components.TokiGlassIconButton
@@ -139,7 +143,7 @@ import dev.chrisbanes.haze.rememberHazeState
  */
 enum class PlaylistOrigin { Home, Library, LibraryRecent, Other }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun TokiMusicApp(
     // 第六轮第 29 项：从通知栏媒体卡片点进时直达播放器页——冷启动用初始参数，
@@ -459,6 +463,12 @@ fun TokiMusicApp(
         }
 
         BoxWithConstraints(Modifier.fillMaxSize().background(tokiPageBackground())) {
+            // 本轮（0144）：根层 SharedTransitionLayout——T1（MiniPlayer
+            // 封面 ↔ 播放器大封面，sharedElement）与 T3（首页歌单卡 ↔
+            // 歌单详情页，sharedBounds）的共享转场都挂在这一层；作用域
+            // 经参数下传给 BottomChrome / PlayerScreen / HomeScreen 与
+            // 详情页包装层（Pad 形态不下传、不启用，保持原过渡）。
+            SharedTransitionLayout(Modifier.fillMaxSize()) {
             // 本轮（0130）第 1 条：Pad（≥600dp）起导航改走底部悬浮行
             // （播放器左 + 底栏右，见 BottomChrome 的 Pad 分支）——原
             // ≥840dp 的 NavigationRail 与悬浮底栏并存即双导航，本轮起
@@ -671,15 +681,37 @@ fun TokiMusicApp(
                                         val tabDir = if (isTabSwitch) {
                                             if ((targetState as Dest).ordinal > (initialState as Dest).ordinal) 1 else -1
                                         } else 0
+                                        // 本轮（0144）：歌单详情的 hero 路径（手机）——整页
+                                        // 由 sharedBounds 从卡片边界扩张（见详情分支与
+                                        // PlaylistCard），页面本体只淡入淡出，避免与
+                                        // 边界动画双重位移；Pad 不启用、仍走下方原分支。
+                                        val toPlaylistHero = !pad && (targetState as? String)?.startsWith("playlist:") == true
+                                        val fromPlaylistHero = !pad && (initialState as? String)?.startsWith("playlist:") == true
                                         when {
                                             // 第六轮第 13 项：播放器面板从 MiniPlayer 处弹出——
                                             // 缩放 0.95→1 + 淡入 + 弹簧；关闭反向（缩放 1→0.95 +
                                             // 淡出，取代原来的底部滑出）。0.1.18 第 6 项：弹簧
                                             // 改 MD3E spatial spec（之前手写 spring(0.8, 500)）。
-                                            toPlayer -> (scaleIn(scheme.defaultSpatialSpec(), initialScale = 0.95f) + fadeIn(scheme.defaultEffectsSpec())) togetherWith
-                                                fadeOut(scheme.defaultEffectsSpec())
-                                            fromPlayer -> fadeIn(scheme.defaultEffectsSpec()) togetherWith
-                                                (scaleOut(scheme.defaultSpatialSpec(), targetScale = 0.95f) + fadeOut(scheme.defaultEffectsSpec()))
+                                            // 本轮（0144）T1：手机形态改走小幅上滑 + 淡入——
+                                            // 封面本体由共享元素飞行接管（录屏里是面板自
+                                            // 底部升起 + 封面从 MiniPlayer 放大），页面再
+                                            // 缩放会与飞行叠加；Pad 无共享元素、保留原缩放。
+                                            toPlayer -> if (pad) {
+                                                (scaleIn(scheme.defaultSpatialSpec(), initialScale = 0.95f) + fadeIn(scheme.defaultEffectsSpec())) togetherWith
+                                                    fadeOut(scheme.defaultEffectsSpec())
+                                            } else {
+                                                (slideInVertically(scheme.defaultSpatialSpec()) { it / 5 } + fadeIn(scheme.defaultEffectsSpec())) togetherWith
+                                                    fadeOut(scheme.defaultEffectsSpec())
+                                            }
+                                            fromPlayer -> if (pad) {
+                                                fadeIn(scheme.defaultEffectsSpec()) togetherWith
+                                                    (scaleOut(scheme.defaultSpatialSpec(), targetScale = 0.95f) + fadeOut(scheme.defaultEffectsSpec()))
+                                            } else {
+                                                fadeIn(scheme.defaultEffectsSpec()) togetherWith
+                                                    (slideOutVertically(scheme.defaultSpatialSpec()) { it / 5 } + fadeOut(scheme.defaultEffectsSpec()))
+                                            }
+                                            toPlaylistHero || fromPlaylistHero ->
+                                                fadeIn(scheme.defaultEffectsSpec()) togetherWith fadeOut(scheme.defaultEffectsSpec())
                                             toDetail -> (slideInHorizontally(scheme.defaultSpatialSpec()) { it } + fadeIn(scheme.defaultEffectsSpec())) togetherWith
                                                 (fadeOut(scheme.defaultEffectsSpec()) + scaleOut(scheme.defaultSpatialSpec(), 0.98f))
                                             fromDetail -> (fadeIn(scheme.defaultEffectsSpec()) + scaleIn(scheme.defaultSpatialSpec(), 0.98f)) togetherWith
@@ -693,6 +725,10 @@ fun TokiMusicApp(
                                     },
                                     label = "page",
                                 ) { key ->
+                                    // 本轮（0144）：本页内容的 AnimatedContentScope
+                                    // 先存下来——深层分支里 this 已被 Box 等内层
+                                    // 作用域遮蔽，共享转场要用的就是这一层。
+                                    val pageAnimScope = this
                                     when {
                                         // 第二轮第 2 项：播放器是圆角面板形态——顶部圆角加大、
                                         // 高度略低于全屏（顶部留 28dp），面板内重新排布封面与按钮。
@@ -723,6 +759,10 @@ fun TokiMusicApp(
                                                     // 本轮（0132）第 12 条：「更多」页提升到
                                                     // 根层渲染（状态在根层），这里只发请求。
                                                     onShowMore = { playerShowMore = true },
+                                                    // 本轮（0144）T1：共享转场作用域（仅
+                                                    // 手机形态下传；Pad 传 null 不启用）。
+                                                    heroSharedScope = if (pad) null else this@SharedTransitionLayout,
+                                                    heroVisibilityScope = if (pad) null else pageAnimScope,
                                                 )
                                             }
                                         }
@@ -866,6 +906,34 @@ fun TokiMusicApp(
                                                         )
                                                     }
                                                 }
+                                            } else if (!pad) {
+                                                // 本轮（0144）T3：手机版详情页根 = sharedBounds
+                                                // 目标（与主页推荐歌单卡同键 HeroMotion.
+                                                // playlistCoverKey），整页从卡片边界扩张到
+                                                // 全屏 / 返回时收回（scaleToBounds）；无对侧
+                                                // 卡片在场时（资料库/搜索来源）不飞行、照常
+                                                // 显示。Pad 走下方原分支、不启用。
+                                                Box(
+                                                    with(this@SharedTransitionLayout) {
+                                                        Modifier.sharedBounds(
+                                                            sharedContentState = rememberSharedContentState(key = HeroMotion.playlistCoverKey(pid)),
+                                                            animatedVisibilityScope = pageAnimScope,
+                                                            boundsTransform = HeroMotion.PlaylistBounds,
+                                                            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(),
+                                                        )
+                                                    },
+                                                ) {
+                                                    PlaylistDetailScreen(
+                                                        vm, pid, bottomPadding,
+                                                        onTitle = { playlistTitle = it },
+                                                        onHeaderVisible = { detailHeaderVisible = it },
+                                                        onOpenArtist = { artistId = it },
+                                                        onOpenQqArtist = { qqArtistMid = it },
+                                                        onFavoriteAction = { playlistFavAction = it },
+                                                        pad = false,
+                                                        topPadding = topPadding,
+                                                    )
+                                                }
                                             } else {
                                                 PlaylistDetailScreen(
                                                     vm, pid, bottomPadding,
@@ -901,6 +969,10 @@ fun TokiMusicApp(
                                             hazeState,
                                             onOpenLogin = { showSettings = true },
                                             onOpenPlaylist = { playlistId = it; playlistOrigin = PlaylistOrigin.Home },
+                                            // 本轮（0144）T3：共享转场作用域（仅手机
+                                            // 形态下传给推荐歌单卡；Pad 传 null）。
+                                            heroSharedScope = if (pad) null else this@SharedTransitionLayout,
+                                            heroVisibilityScope = if (pad) null else pageAnimScope,
                                             onOpenArtist = { artistId = it },
                                             // 0.1.15 第 2 项：QQ 新歌的歌手按 mid 进 QQ 歌手页。
                                             onOpenQqArtist = { qqArtistMid = it },
@@ -963,6 +1035,10 @@ fun TokiMusicApp(
                                 miniPlayerGlass = miniPlayerGlass,
                                 onOpenPlayer = { showPlayer = true; showMiniPro = false },
                                 onMiniProTrigger = { showMiniPro = true },
+                                // 本轮（0144）T1：根层共享作用域下传给
+                                // MiniPlayer（其内部按手机/Pad 分支决定
+                                // 是否挂共享元素——Pad 分支不挂）。
+                                heroSharedScope = this@SharedTransitionLayout,
                                 onSelect = {
                                     dest = it
                                     playlistId = null
@@ -987,6 +1063,7 @@ fun TokiMusicApp(
                     // 顶栏仍经 captureForBackdrop 注册为 haze 源，
                     // 标题与头像一起进覆盖页的模糊（覆盖范围不丢）。
                 }
+            }
             }
         }
         // 本轮（0127）第 12 条：MiniPlayer Pro 面板（顶部半屏，自顶
@@ -1104,7 +1181,7 @@ fun TokiMusicApp(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
 private fun BottomChrome(
     modifier: Modifier = Modifier,
@@ -1122,6 +1199,8 @@ private fun BottomChrome(
     onMiniProTrigger: () -> Unit,
     onSelect: (Dest) -> Unit,
     onHeight: (Dp) -> Unit,
+    // 本轮（0144）T1：根层共享作用域（仅手机分支的 MiniPlayer 用）。
+    heroSharedScope: SharedTransitionScope? = null,
 ) {
     val density = LocalDensity.current
     val scheme = MaterialTheme.motionScheme
@@ -1205,7 +1284,13 @@ private fun BottomChrome(
                 exit = slideOutVertically(scheme.defaultSpatialSpec()) { it } + fadeOut(scheme.defaultEffectsSpec()),
                 label = "miniPlayer",
             ) {
-                MiniPlayer(playerState, vm, onOpenPlayer, glass = miniPlayerGlass, coverColors = coverColors, onProTrigger = onMiniProTrigger)
+                // 本轮（0144）T1：迷你封面挂共享元素（作用域 = 本
+                // AnimatedVisibility + 根层 SharedTransitionLayout）；
+                // Pad 分支的 MiniPlayer 调用不传、保持原样。
+                MiniPlayer(
+                    playerState, vm, onOpenPlayer, glass = miniPlayerGlass, coverColors = coverColors, onProTrigger = onMiniProTrigger,
+                    heroSharedScope = heroSharedScope, heroVisibilityScope = this,
+                )
             }
             NavBarSlot(
                 navVisible = navVisible,
