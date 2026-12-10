@@ -10,8 +10,9 @@ import kotlin.math.min
  * Two layers:
  * 1. Desktop window tiers — a mapping the Android app does not need: Android's
  *    Pad breakpoint is 600dp of dedicated screen; a desktop window shares the
- *    screen (default 1100x760, minimum 640x480), so the Pad tier starts at
- *    1000dp window width and Compact below it follows the Android phone forms.
+ *    screen (default 1100x760, minimum 640x480 — enforced since 0143 via the
+ *    AWT minimum size, see Main.kt), so the Pad tier starts at 1000dp window
+ *    width and Compact below it follows the Android phone forms.
  * 2. Every grid / pane / player formula below is the Android pure function
  *    copied verbatim (source file cited per function) — the numbers are
  *    Android's, not desktop inventions.
@@ -21,6 +22,25 @@ enum class WindowLayoutClass { Compact, Pad, Wide }
 object LayoutMath {
     const val PAD_BREAKPOINT_DP = 1000f
     const val WIDE_BREAKPOINT_DP = 1400f
+
+    /**
+     * Window minimum size (0143, user item 1): the floor below which the
+     * window cannot be resized. 640x480 is the size this codebase always
+     * documented as the minimum (it was never enforced before 0143); the
+     * Compact forms stay intact there — the bottom chrome's MiniPlayer +
+     * nav capsule (~300dp of controls), the player control cluster
+     * (~300dp) and the 128dp-minimum cover grid (4 columns at 640) all fit
+     * with room to spare, and 480 of height keeps the 64dp header band,
+     * content and the bottom chrome simultaneously usable. Main.kt applies
+     * it as the AWT window's minimumSize (which the framework's
+     * undecorated resizer also honours).
+     */
+    const val MIN_WINDOW_WIDTH_DP = 640f
+    const val MIN_WINDOW_HEIGHT_DP = 480f
+
+    /** Clamps a window size (dp) to the minimum above; larger sizes pass through. */
+    fun clampWindowSizeDp(widthDp: Float, heightDp: Float): Pair<Float, Float> =
+        max(widthDp, MIN_WINDOW_WIDTH_DP) to max(heightDp, MIN_WINDOW_HEIGHT_DP)
 
     fun classify(widthDp: Float): WindowLayoutClass = when {
         widthDp >= WIDE_BREAKPOINT_DP -> WindowLayoutClass.Wide

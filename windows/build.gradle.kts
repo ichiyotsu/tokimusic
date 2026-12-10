@@ -65,7 +65,14 @@ compose.desktop {
             // jpackage/MSI packageVersion must stay numeric (x.y.z): the
             // -beta1 suffix lives in the project version above and in the
             // release-facing naming, not in the MSI product version.
-            packageVersion = "0.1.30"
+            // 0143: bumped 0.1.30 -> 0.1.31 even though the app version is
+            // still 0.1.30-beta1. 0142 confirmed the 0.1.30-beta1 exe failed
+            // to start because its installer carried the SAME internal
+            // ProductVersion (0.1.30) as the already-installed 0.1.30, and
+            // the same-version overlay install corrupted the app image.
+            // Every installer must carry an internal version higher than
+            // anything already installed so MSI treats it as an upgrade.
+            packageVersion = "0.1.31"
             description = "TokiMusic for Windows"
             vendor = "Toki"
             // App icon (0139): the Android launcher icon, flattened from its

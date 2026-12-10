@@ -2,14 +2,19 @@ package com.tokimusic.desktop
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Info
@@ -26,13 +31,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.FrameWindowScope
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowDecoration
+import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.tokimusic.desktop.platform.WindowBackdrop
@@ -46,8 +55,11 @@ import com.tokimusic.desktop.ui.components.OverlayTitleHeader
 import com.tokimusic.desktop.ui.components.SongActionsSheet
 import com.tokimusic.desktop.ui.components.TokiDialog
 import com.tokimusic.desktop.ui.components.TokiGlassIconButton
+import com.tokimusic.desktop.ui.components.WindowControlsCapsule
 import com.tokimusic.desktop.ui.components.rememberCoverColors
+import com.tokimusic.desktop.ui.components.toggleWindowMaximized
 import com.tokimusic.desktop.ui.layout.LayoutMath
+import com.tokimusic.desktop.ui.theme.TokiSpace
 import com.tokimusic.desktop.ui.screens.AlbumDetailScreen
 import com.tokimusic.desktop.ui.screens.ArtistScreen
 import com.tokimusic.desktop.ui.screens.HomeScreen
@@ -100,19 +112,82 @@ private fun prepareBundledLibVlc() {
  * pages padding their content by the measured header/chrome heights
  * (+ a 16dp gap at the bottom). Default window 1100x760 (Pad tier),
  * minimum 640x480 (Compact tier).
+ *
+ * Window chrome (0143): the window is UNDECORATED — CMP's framework
+ * resizer (WindowDecoration.Undecorated) provides the eight-direction
+ * edge resizing and honours the AWT minimum size set below; the title
+ * band drags through WindowDraggableArea (double-click toggles
+ * maximised); minimise/maximise/close are the fused in-app glass capsule
+ * (ui/components/WindowControls.kt) at the header's right side.
  */
+/**
+ * Startup diagnostics (0142): the packaged app is a console-less GUI
+ * process, so an uncaught failure during startup is completely silent on
+ * the user's machine — the window simply never appears. Mirror any such
+ * failure into ~/.tokimusic-desktop/startup-error.log (same data dir as
+ * the settings/stores) so a "won't start" report can be diagnosed from
+ * that one file instead of guessed at.
+ */
+private fun logStartupError(t: Throwable) {
+    runCatching {
+        val f = java.io.File(
+            System.getProperty("user.home"),
+            ".tokimusic-desktop/startup-error.log",
+        )
+        f.parentFile?.mkdirs()
+        f.appendText("---- ${java.time.LocalDateTime.now()} ----\n" + t.stackTraceToString() + "\n")
+    }
+}
+
+private fun installStartupErrorLogging() {
+    val previous = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+        logStartupError(error)
+        previous?.uncaughtException(thread, error)
+    }
+}
+
 fun main() {
+    installStartupErrorLogging()
+    try {
+        runApp()
+    } catch (t: Throwable) {
+        logStartupError(t)
+        throw t
+    }
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+private fun runApp() {
     prepareBundledLibVlc()
     application {
-    val windowState = rememberWindowState(size = DpSize(1100.dp, 760.dp))
+    val closeApp: () -> Unit = { exitApplication() }
+    // Default size routed through the minimum clamp so the floor has one
+    // source of truth (LayoutMath).
+    val (defaultW, defaultH) = LayoutMath.clampWindowSizeDp(1100f, 760f)
+    val windowState = rememberWindowState(size = DpSize(defaultW.dp, defaultH.dp))
     val scope = rememberCoroutineScope()
     val state = remember { AppState(scope) }
     Window(
-        onCloseRequest = ::exitApplication,
+        onCloseRequest = closeApp,
         title = "TokiMusic",
         state = windowState,
         icon = painterResource("icon.png"),
+        decoration = WindowDecoration.Undecorated(),
     ) {
+        // Minimum window size (0143 item 1): the AWT minimum size is the
+        // floor every resize path honours — the framework's undecorated
+        // resizer reads getMinimumSize() itself (verified in the CMP
+        // 1.9.3 bytecode), and the native peer enforces it for OS-driven
+        // resizes. Set in px via the window's own density, refreshed if
+        // the density changes (monitor move).
+        val density = LocalDensity.current
+        LaunchedEffect(density) {
+            window.minimumSize = java.awt.Dimension(
+                with(density) { LayoutMath.MIN_WINDOW_WIDTH_DP.dp.roundToPx() },
+                with(density) { LayoutMath.MIN_WINDOW_HEIGHT_DP.dp.roundToPx() },
+            )
+        }
         // Platform effect: the window backdrop is the OS's Mica (Windows 11); in-app
         // glass surfaces use the TokiUI veil recipe. No-op off Windows.
         LaunchedEffect(state.darkTheme) {
@@ -120,14 +195,18 @@ fun main() {
         }
         LaunchedEffect(Unit) { state.loadInitial() }
         TokiMusicTheme(darkTheme = state.darkTheme) {
-            AppShell(state)
+            AppShell(state, windowState, closeApp)
         }
     }
     }
 }
 
 @Composable
-private fun AppShell(state: AppState) {
+private fun FrameWindowScope.AppShell(
+    state: AppState,
+    windowState: WindowState,
+    onCloseRequest: () -> Unit,
+) {
     @Suppress("UNUSED_EXPRESSION") state.playerTick
     val engine = state.engine
     val currentSong = engine.current
@@ -197,6 +276,17 @@ private fun AppShell(state: AppState) {
         var moreNotice by remember { mutableStateOf<String?>(null) }
 
         Box(Modifier.fillMaxSize()) {
+            // ---- window drag strip, Mine form (0143) ----
+            // Mine carries its own header inside MineScreen, so the strip
+            // goes UNDER the page: Mine's close chip stays hit-testable
+            // above it, while the header's empty space and title chip are
+            // not hit targets — presses there fall through to the strip
+            // and drag the window. (On header pages the strip must sit
+            // over the content instead; see below.)
+            if (page == Page.Mine) {
+                WindowDragStrip(windowState, Modifier.align(Alignment.TopCenter))
+            }
+
             // ---- content (full size; pages pad themselves) ----
             when (page) {
                 Page.Home -> HomeScreen(
@@ -246,6 +336,20 @@ private fun AppShell(state: AppState) {
                 )
             }
 
+            // ---- window drag strip, header form (0143) ----
+            // Over the page content (the lists are hit-testable and would
+            // otherwise own the band) but under the header, whose buttons
+            // stay clickable above it; everything else in the band drags
+            // the window, double-click toggles maximised — the native
+            // title-bar behaviour, minus the native title bar.
+            if (chromeVisible) {
+                WindowDragStrip(
+                    windowState,
+                    Modifier.align(Alignment.TopCenter),
+                    height = topPadding,
+                )
+            }
+
             // ---- floating title header ----
             if (chromeVisible) {
                 val isTabPage = page == Page.Home || page == Page.Library
@@ -259,6 +363,48 @@ private fun AppShell(state: AppState) {
                     else -> ""
                 }
                 val pageNameTitle = isTabPage && (pageTitle == "Home" || pageTitle == "Library")
+                // The header's own trailing action (avatar / favourite star
+                // / follow); the fused window-controls capsule (0143) is
+                // composed immediately to its right in the trailing slot.
+                val headerAction: (@Composable () -> Unit)? = when {
+                    isTabPage && !librarySectionOpen -> {
+                        {
+                            Box(Modifier.clickable { state.openMine() }) {
+                                Avatar(state.settings.customAvatarPath.ifBlank { state.profile?.avatarUrl ?: "" }, 48)
+                            }
+                        }
+                    }
+                    page is Page.PlaylistDetail && playlistFavAction != null -> {
+                        // Android 0.1.13 item 25: the favourite star lives
+                        // in the header's trailing slot, driven by the
+                        // detail page's reported (isFav, toggle) pair.
+                        val favAction = playlistFavAction!!
+                        {
+                            TokiGlassIconButton(
+                                icon = if (favAction.first) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                label = if (favAction.first) "取消收藏" else "收藏",
+                                strong = true,
+                                onClick = favAction.second,
+                            )
+                        }
+                    }
+                    page is Page.ArtistDetail && artistFollowAction != null -> {
+                        // Android 0.1.13 item 24: the follow button lives
+                        // in the same trailing slot (check when followed,
+                        // person-add otherwise), driven by the artist
+                        // page's reported (isFollowed, toggle) pair.
+                        val followAction = artistFollowAction!!
+                        {
+                            TokiGlassIconButton(
+                                icon = if (followAction.first) Icons.Rounded.Check else Icons.Rounded.PersonAdd,
+                                label = if (followAction.first) "取消关注" else "关注",
+                                strong = true,
+                                onClick = followAction.second,
+                            )
+                        }
+                    }
+                    else -> null
+                }
                 OverlayTitleHeader(
                     title = pageTitle,
                     onBack = if (headerSecondLevel) {
@@ -293,41 +439,17 @@ private fun AppShell(state: AppState) {
                     titleFontFamily = if (pageNameTitle) FredokaFamily else null,
                     titleFontWeight = if (pageNameTitle) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
                     titleBadge = if (page == Page.LevelDetail) "beta" else null,
-                    trailing = if (isTabPage && !librarySectionOpen) {
-                        {
-                            Box(Modifier.clickable { state.openMine() }) {
-                                Avatar(state.settings.customAvatarPath.ifBlank { state.profile?.avatarUrl ?: "" }, 48)
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (headerAction != null) {
+                                headerAction()
+                                Spacer(Modifier.width(TokiSpace.md))
                             }
-                        }
-                    } else if (page is Page.PlaylistDetail && playlistFavAction != null) {
-                        // Android 0.1.13 item 25: the favourite star lives
-                        // in the header's trailing slot, driven by the
-                        // detail page's reported (isFav, toggle) pair.
-                        val favAction = playlistFavAction!!
-                        {
-                            TokiGlassIconButton(
-                                icon = if (favAction.first) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                label = if (favAction.first) "取消收藏" else "收藏",
-                                strong = true,
-                                onClick = favAction.second,
+                            WindowControlsCapsule(
+                                windowState = windowState,
+                                onCloseRequest = onCloseRequest,
                             )
                         }
-                    } else if (page is Page.ArtistDetail && artistFollowAction != null) {
-                        // Android 0.1.13 item 24: the follow button lives
-                        // in the same trailing slot (check when followed,
-                        // person-add otherwise), driven by the artist
-                        // page's reported (isFollowed, toggle) pair.
-                        val followAction = artistFollowAction!!
-                        {
-                            TokiGlassIconButton(
-                                icon = if (followAction.first) Icons.Rounded.Check else Icons.Rounded.PersonAdd,
-                                label = if (followAction.first) "取消关注" else "关注",
-                                strong = true,
-                                onClick = followAction.second,
-                            )
-                        }
-                    } else {
-                        null
                     },
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
@@ -344,6 +466,25 @@ private fun AppShell(state: AppState) {
                     onProTrigger = { showMiniPro = true },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
+            }
+
+            // ---- fused window controls where there is no shell header (0143) ----
+            // Mine keeps its own header with the close chip at the top
+            // right; the capsule sits immediately to the chip's left
+            // (end = header padding 24 + chip 56 + gap 12), vertically
+            // centred in the 64dp header band (top = (64 - 48) / 2 = 8).
+            // The Player has no header at all; the capsule takes the
+            // header's own spot (top right, 24dp end). On both pages the
+            // capsule doubles as a drag handle (DraggableWindowControls).
+            if (page == Page.Mine) {
+                Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 92.dp)) {
+                    DraggableWindowControls(windowState, onCloseRequest)
+                }
+            }
+            if (page == Page.Player) {
+                Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = TokiSpace.xl)) {
+                    DraggableWindowControls(windowState, onCloseRequest)
+                }
             }
 
             // ---- MiniPlayer Pro (root layer, Android 0127 item 12) ----
@@ -407,6 +548,52 @@ private fun AppShell(state: AppState) {
                 ) {}
             }
         }
+    }
+}
+
+/**
+ * The title-band drag area for the undecorated window (0143): a
+ * WindowDraggableArea strip across the top of the window. Placement is
+ * the caller's layering decision (under Mine's own header, over the page
+ * content on shell-header pages — see the call sites). A double-click
+ * toggles maximised, like a native title bar; the area itself carries no
+ * other clicks, so header controls composed above it keep theirs.
+ */
+@Composable
+private fun FrameWindowScope.WindowDragStrip(
+    windowState: WindowState,
+    modifier: Modifier = Modifier,
+    height: Dp = 64.dp,
+) {
+    WindowDraggableArea(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .pointerInput(windowState) {
+                detectTapGestures(onDoubleTap = { toggleWindowMaximized(windowState) })
+            },
+    ) {}
+}
+
+/**
+ * The window-controls capsule wrapped as its own drag handle (0143): on
+ * pages where no drag strip can run (Player) or as a belt-and-braces on
+ * Mine, dragging from the capsule's background moves the window and a
+ * double-click toggles maximised; the three buttons inside stay plain
+ * clickables (a press that turns into a drag cancels the click, as with
+ * native title-bar buttons).
+ */
+@Composable
+private fun FrameWindowScope.DraggableWindowControls(
+    windowState: WindowState,
+    onCloseRequest: () -> Unit,
+) {
+    WindowDraggableArea(
+        Modifier.pointerInput(windowState) {
+            detectTapGestures(onDoubleTap = { toggleWindowMaximized(windowState) })
+        },
+    ) {
+        WindowControlsCapsule(windowState, onCloseRequest)
     }
 }
 
